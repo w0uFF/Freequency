@@ -84,7 +84,8 @@ async function archive(url, dest, hash, run) {
     throw new Error('The downloaded file did not match its published checksum. Nothing from it was installed.');
   }
   await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    'Expand-Archive -LiteralPath $env:FQ_SETUP_ZIP -DestinationPath $env:FQ_SETUP_DEST -ErrorAction Stop'],
+    "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+    '[System.IO.Compression.ZipFile]::ExtractToDirectory($env:FQ_SETUP_ZIP, $env:FQ_SETUP_DEST)'],
     { env: { ...process.env, FQ_SETUP_ZIP: zip, FQ_SETUP_DEST: path.join(dest, 'out') } });
   return path.join(dest, 'out');
 }
