@@ -19,9 +19,8 @@ const versionOf = file => path.basename(file).match(/^Freequency-Setup-(.+)-x64\
 const installedVersion = () => JSON.parse(extractFile(path.join(path.dirname(installed), 'resources', 'app.asar'), 'package.json')).version;
 const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const processes = async terminate => {
-  const cmd = terminate
-    ? 'Get-Process Freequency -ErrorAction SilentlyContinue | Where-Object Path -eq $env:FQ_TEST_EXE | Stop-Process -Force'
-    : "Get-Process Freequency -ErrorAction SilentlyContinue | Where-Object Path -eq $env:FQ_TEST_EXE | Select-Object -ExpandProperty Id";
+  const matching = "Get-Process | Where-Object { $_.ProcessName -eq 'Freequency' -and $_.Path -eq $env:FQ_TEST_EXE }";
+  const cmd = matching + (terminate ? ' | Stop-Process -Force' : ' | Select-Object -ExpandProperty Id');
   return (await exec(powershell, ['-NoProfile', '-NonInteractive', '-Command', cmd], {
     env: { ...process.env, FQ_TEST_EXE: installed },
     timeout: 5000,
