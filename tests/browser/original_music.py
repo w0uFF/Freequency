@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 from tempfile import TemporaryDirectory
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[2]
 host_js = r"""
@@ -48,6 +48,32 @@ with TemporaryDirectory() as data:
                 page.click('#generateMusic')
             assert submitted.value.status == 202
             page.wait_for_function("async () => (await (await fetch('/api/state')).json()).jobs.some(j=>j.status==='done')")
+            assert not page.locator('#generationSettings').evaluate('el => el.open')
+            page.locator('#generationSettings summary').first.click()
+            page.locator('#timeSignature').select_option('6')
+            page.locator('#inferenceMethod').select_option('sde')
+            page.locator('#plannerTuning summary').click()
+            with page.expect_response(lambda r:r.url.endswith('/api/draft')) as saved:
+                page.locator('#lmTemperature').fill('0.72')
+            assert saved.value.status == 200
+            assert saved.value.json()['lmTemperature'] == 0.72
+            assert saved.value.json()['timeSignature'] == '6'
+            page.reload()
+            expect(page.locator('#timeSignature')).to_have_value('6')
+            assert page.locator('#inferenceMethod').input_value() == 'sde'
+            page.locator('#resetGeneration').click()
+            assert page.locator('#timeSignature').input_value() == '4'
+            assert page.locator('#lmTemperature').input_value() == ''
+            assert page.locator('#lyrics').input_value() == 'A new original song'
+            page.wait_for_function("async () => (await (await fetch('/api/state')).json()).draft.lmTemperature===null")
+            second = b.new_page()
+            second.goto(base)
+            second.wait_for_function("async () => (await (await fetch('/api/state')).json()).jobs.some(j=>j.status==='done')")
+            second.locator('#settingsNav').click()
+            assert second.locator('#interface').input_value() == 'desktop'
+            second.locator('#interface').select_option('web')
+            second.locator('#settingsForm').get_by_role('button', name='Save', exact=True).click()
+            page.wait_for_function("async () => (await (await fetch('/api/state')).json()).settings.interface==='web'")
             assert not errors, errors
             b.close()
     finally:

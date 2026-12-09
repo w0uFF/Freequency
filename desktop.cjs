@@ -37,12 +37,24 @@ function openStudio() {
   studio.focus();
 }
 
-function showStudio() {
+function preferredInterface() {
+  return host?.store.state.settings.interface === 'web' ? 'web' : 'desktop';
+}
+
+function showStudio(mode = preferredInterface()) {
   studioReady = true;
   if (setup) setup.close();
-  if (host.store.state.settings.interface === 'web') {
-    shell.openExternal(url).catch(() => openStudio());
+  if (mode === 'web') {
+    shell.openExternal(url).catch(() => {
+      dialog.showErrorBox('Could not open your browser', 'Freequency will open in the desktop app instead.');
+      openStudio();
+    });
   } else openStudio();
+}
+
+function reopen(mode) {
+  if (setup) showSetup();
+  else if (url) showStudio(mode);
 }
 
 function showSetup() {
@@ -96,8 +108,8 @@ async function sendPlan() {
   }
 }
 
-async function startSetup(songwriterEnabled) {
-  if (preparing || choosing || typeof songwriterEnabled !== 'boolean') return;
+async function startSetup(songwriterEnabled, mode) {
+  if (preparing || choosing || typeof songwriterEnabled !== 'boolean' || !['desktop', 'web'].includes(mode)) return;
   preparing = true;
   setupAbort = new AbortController();
   const { signal } = setupAbort;
@@ -110,8 +122,10 @@ async function startSetup(songwriterEnabled) {
     signal.throwIfAborted();
     const final = path.join(dir, 'setup-complete-v1');
     require('node:fs').writeFileSync(final, '\n', { flag: 'a' });
+    host.store.state.settings.interface = mode;
+    host.store.save();
     preparing = false;
-    showStudio();
+    showStudio(mode);
   } catch (error) {
     preparing = false;
     if (signal.aborted) {
@@ -131,9 +145,9 @@ function cancelSetup(close = false) {
 
 function registerSetup() {
   ipcMain.on('setup:inspect', event => { if (fromSetup(event) && !preparing && !choosing) void sendPlan(); });
-  ipcMain.on('setup:start', (event, songwriterEnabled) => { if (fromSetup(event)) void startSetup(songwriterEnabled); });
+  ipcMain.on('setup:start', (event, songwriterEnabled, mode) => { if (fromSetup(event)) void startSetup(songwriterEnabled, mode); });
   ipcMain.on('setup:cancel', event => { if (fromSetup(event)) cancelSetup(); });
-  ipcMain.on('setup:skip', event => { if (fromSetup(event) && !preparing && !choosing) showStudio(); });
+  ipcMain.on('setup:skip', event => { if (fromSetup(event) && !preparing && !choosing) showStudio('desktop'); });
   ipcMain.on('setup:choose-existing', async event => {
     if (!fromSetup(event) || preparing || choosing) return;
     choosing = true;
@@ -156,20 +170,22 @@ function registerSetup() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (setup) showSetup(); else if (url) openStudio(); });
+  app.on('second-instance', () => reopen());
   app.whenReady().then(async () => {
     host = createHost({ dir: app.getPath('userData'), port: 0 });
     url = await host.start();
     const icon = nativeImage.createFromPath(iconPath);
     tray = new Tray(icon.resize({ width: 20, height: 20 }));
     tray.setToolTip('Freequency');
-    const open = () => setup ? showSetup() : openStudio();
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open Freequency', click: open },
+      { label: 'Open Freequency', click: () => reopen() },
+      { label: 'Open desktop app', click: () => reopen('desktop') },
+      { label: 'Open in browser', click: () => reopen('web') },
+      { type: 'separator' },
       { label: 'Set up or repair music tools', click: showSetup },
       { label: 'Exit Freequency', click: () => app.quit() }
     ]));
-    tray.on('click', open);
+    tray.on('click', () => reopen());
     registerSetup();
     if (app.isPackaged && process.platform === 'win32' &&
       (!existsSync(path.join(app.getPath('userData'), 'setup-complete-v1')) ||

@@ -1,12 +1,12 @@
 # Freequency
 
-Freequency is a local music studio for writing, generating, organizing, and exporting original music. Music generation uses ACE-Step. Songwriter optionally uses Ollama for local lyrics and style suggestions.
+Freequency makes ACE-Step easier to use. It is a local music studio with recommended generation settings already selected, so you can create a song without tuning the engine. Advanced Generation gives you per-song control when you want it. AI Songwriter optionally uses Ollama for local lyrics and style suggestions.
 
 Freequency is independent and is not affiliated with Suno. It runs on your computer. No subscription, no credits, and no “pay more to keep what you already had” surprise.
 
 ## Install on Windows
 
-Run `Freequency-Setup-<version>-x64.exe`. The installer creates a **Freequency** shortcut and opens the setup window. The setup window shows the detected ACE-Step installation, the free space on the setup drive, and estimated model downloads. Pick the optional components and select **Continue setup**. Freequency reuses existing tools where possible and opens the studio when setup completes. There is no separate Node.js or Python installer to run. After setup, open **Freequency** from Start or pin the running **Freequency** app to the taskbar, not the setup file.
+Run `Freequency-Setup-<version>-x64.exe`. Choose **Continue in desktop app** or **Continue in browser instead**. Both run on your PC, use the same local setup and music library, and remember your choice. Setup shows expected model downloads and reuses an existing compatible engine when possible. Open **Setup options** only if you want to pick an engine folder or add AI Songwriter. There is no separate Node.js or Python installer to run. After setup, open **Freequency** from Start or pin the running app to the taskbar, not the setup file. Switch interfaces from the tray, or change the default in **Settings → Interface**.
 
 - **Requirements for automatic music setup:** x64 Windows, an NVIDIA GPU with a working CUDA-capable driver, internet, and at least 50 GB of free disk space on the installation drive for a fresh engine. This is a conservative allowance for installed tools, models, and temporary files, not a 50 GB download. Freequency does not install GPU drivers.
 - **Downloads:** ACE-Step and uv from GitHub, the locked Python environment and music models from upstream package/model sources, with FFmpeg installed on demand for extra export formats. AI Songwriter is off for fresh installs; select it if you want Ollama-based lyric and style suggestions. **Cancel setup** stops the launcher’s work without removing existing apps or songs. Already-completed downloads can be reused on retry.

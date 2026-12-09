@@ -28,3 +28,13 @@ button:focus-visible { outline: 2px solid #e0d0ff; outline-offset: 3px; }
 .storage dd { margin: 0; font-weight: 650; }
 #spaceNote { margin-top: 9px; }
 button:disabled { opacity: .6; cursor: default; }
+.launch p { margin-top: 6px; color: #c4bfd4; }
+.launch .estimate { margin-top: 14px; color: #dfd4f7; font-size: 13px; }
+.launchChoices:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 15px; }
+#browser { background: transparent; }
+#configuration { margin-bottom: 16px; padding: 12px 16px; border: 1px solid #37344b; border-radius: 12px; }
+summary { cursor: pointer; font-weight: 650; }
+summary span { color: #c4bfd4; font-weight: 400; font-size: 13px; margin-left: 6px; }
+#skip { margin-top: 12px; }
+.skipNote { margin-top: 5px; }
+.launch .spaceHint { margin-top: 3px; font-size: 13px; }

@@ -62,3 +62,13 @@ button{transition:background-color .16s ease,border-color .16s ease,transform .1
 .playerVolumeControl :is(button,input):focus-visible{outline:2px solid var(--fq-secondary);outline-offset:2px}
 #playerVolumeValue{font-size:11px;text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:740px){.playerVolumeControl{width:clamp(112px,36vw,166px);gap:5px}}
+
+.controlGroup { min-inline-size: 0; border: 0; border-top: 1px solid var(--edge); margin: 18px 0; padding: 10px 0 0; }
+.controlGroup legend { font-weight: 650; padding-right: 10px; }
+.controlGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px 16px; }
+.controlGrid label { margin: 0; }
+.controlGrid small { display: block; color: var(--muted); line-height: 1.45; }
+#plannerTuning { padding: 10px 12px; margin-top: 12px; border: 1px solid var(--edge); border-radius: 8px; }
+#plannerTuning[open] .controlGrid { margin-top: 12px; }
+#settingsForm > .settingsGroup { margin-block: 12px; }
+#settingsForm > .fields { margin-top: 16px; }
