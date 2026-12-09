@@ -2,6 +2,8 @@
 
 Freequency is a local music studio for writing, generating, organizing, and exporting original music. Music generation uses ACE-Step. Songwriter optionally uses Ollama for local lyrics and style suggestions.
 
+Freequency is independent and is not affiliated with Suno. It runs on your computer. No subscription, no credits, and no “pay more to keep what you already had” surprise.
+
 ## Install on Windows
 
 Run `Freequency-Setup-<version>-x64.exe`. The installer creates a **Freequency** shortcut and opens the setup window. Freequency checks for existing tools, installs missing components, and opens the studio when setup completes. There is no separate Node.js or Python installer to run. After setup, open **Freequency** from Start or pin the running **Freequency** app to the taskbar, not the setup file.

@@ -22,3 +22,8 @@ test('generation submission reports errors, accepts original music without style
  fail=true;await form.onsubmit(event);assert.match(messages.at(-1),/Generation not submitted: engine unavailable/);assert.equal(button.disabled,false);
  data={...data,taskType:'text2music'};await form.onsubmit(event);assert.match(messages.at(-1),/Generation not submitted: engine unavailable/);assert.equal(calls.at(-1)[1].style,'');
 });
+
+test('About explains local pricing and independence from Suno', () => {
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '../web/index.html'), 'utf8');
+  assert.match(page, /id="aboutFreequency"[\s\S]*?About Freequency[\s\S]*?not Suno[\s\S]*?not affiliated with them[\s\S]*?No subscription, no credits/);
+});
