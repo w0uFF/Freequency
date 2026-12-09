@@ -78,6 +78,7 @@ with TemporaryDirectory() as data:
             with second.expect_response(lambda r:r.url.endswith('/api/generate')) as failed_submission:
                 second.click('#generateMusic')
             assert failed_submission.value.status == 202
+            expect(second.get_by_text('failed · Wrong payload', exact=True)).to_be_visible(timeout=7000)
             second.get_by_role('button', name='Settings', exact=True).click()
             second.locator('#diagnosticsSection summary').click()
             expect(second.get_by_role('button', name='View diagnostic report')).to_be_visible()

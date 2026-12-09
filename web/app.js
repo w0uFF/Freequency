@@ -128,3 +128,11 @@ $('copyDiagnostics').onclick=async()=>{
     $('diagnosticStatus').textContent='Press Ctrl+C to copy the selected report.';
   }
 };
+
+if (new URLSearchParams(location.search).get('interface') === 'browser' && typeof EventSource==='function') {
+  let presence;
+  const connect = () => { if (!presence) presence = new EventSource('/api/browser-presence'); };
+  window.addEventListener('pageshow', connect);
+  window.addEventListener('pagehide', () => { presence?.close(); presence = null; });
+  connect();
+}

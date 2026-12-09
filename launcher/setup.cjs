@@ -10,6 +10,9 @@ const { components } = require('../src/components.cjs');
 const revision = 'dce621408bee8c31b4fcf4811682eb9359e1bc94';
 const uvUrl = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip';
 const uvHash = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a';
+const { findRuntime } = require('../src/ace-runtime.cjs');
+const { hardware } = require('../src/components.cjs');
+const { chooseHardware } = require('./hardware-plan.cjs');
 const recommendedFreeBytes = 50 * 10 ** 9;
 const modelGB = { 'qwen3:1.7b': 1.4, 'qwen3:4b': 2.5, 'qwen3:8b': 5.2, 'qwen3:14b': 9.3 };
 
@@ -86,19 +89,22 @@ async function archive(url, dest, hash, run) {
   return path.join(dest, 'out');
 }
 
-async function managedSetup(root, progress, execute = command, signal) {
+async function managedSetup(root, progress, execute = command, signal, backend = 'cuda', { runtimeOnly = false } = {}) {
   const run = (exe, args, options) => { signal?.throwIfAborted(); return execute(exe, args, { ...options, signal }); };
   signal?.throwIfAborted();
   await fs.mkdir(root, { recursive: true });
   const app = appDir(root);
-  const marker = path.join(root, 'ready-' + revision);
-  if (await exists(marker) && await installed(root)) return;
-  progress('Checking Windows and GPU', 'Checking for an NVIDIA GPU and space for the music models.');
-  try { await run('nvidia-smi.exe', ['--query-gpu=name,driver_version', '--format=csv,noheader']); }
-  catch { signal?.throwIfAborted(); throw new Error('Automatic setup needs an NVIDIA GPU with a working driver. You can still open Freequency to manage your library.'); }
+  if (!['cuda','rocm','xpu','cpu'].includes(backend)) throw new Error('Unknown music setup plan.');
+  const marker = path.join(root, 'ready-' + revision + (backend === 'cuda' ? '' : '-' + backend));
+  if (await exists(marker) && (backend === 'cuda' ? await installed(root) : await reusable(root, backend))) return;
+  progress('Checking Windows and GPU', 'Checking the selected music engine and available space.');
+  if (backend === 'cuda') {
+    try { await run('nvidia-smi.exe', ['--query-gpu=name,driver_version', '--format=csv,noheader']); }
+    catch { signal?.throwIfAborted(); throw new Error('The NVIDIA driver stopped responding. Retry detection or check the driver.'); }
+  }
   const disk = await fs.statfs(root, { bigint: true });
   const freeBytes = disk.bavail * disk.bsize;
-  if (freeBytes < BigInt(recommendedFreeBytes) && !await exists(path.join(app, 'pyproject.toml'))) {
+  if (!runtimeOnly && freeBytes < BigInt(recommendedFreeBytes) && !await exists(path.join(app, 'pyproject.toml'))) {
     throw new Error(diskSpaceMessage(freeBytes));
   }
 
@@ -137,14 +143,27 @@ async function managedSetup(root, progress, execute = command, signal) {
     UV_CACHE_DIR: path.join(root, 'uv-cache'), HF_HOME: path.join(root, 'hf-cache'),
     UV_NO_PROGRESS: '1', HF_HUB_DISABLE_IMPLICIT_TOKEN: '1', PYTHONUNBUFFERED: '1' };
   const options = { cwd: app, env, timeout: 90 * 60_000 };
-  if (!await exists(python(root))) {
-    progress('Installing Python and dependencies', 'This can take a while. Freequency keeps these dependencies separate from system Python.');
-  } else progress('Checking installed dependencies', 'Reusing downloaded packages and completing any interrupted setup.');
-  await run(uvExe(root), ['sync', '--locked', '--python', '3.11'], options);
-  progress('Testing the GPU', 'Checking that the installed music engine can use CUDA.');
-  await run(python(root), ['-c', "import torch; assert torch.cuda.is_available(), 'CUDA unavailable. Update your NVIDIA driver.'; torch.empty(1, device='cuda')"], options);
-  progress('Downloading music models', 'The model files are large. A retry reuses downloads that have already completed.');
-  await run(uvExe(root), ['run', '--no-sync', 'acestep-download', '--model', 'acestep-v15-turbo'], options);
+  if (backend === 'cuda') {
+    if (!await exists(python(root))) {
+      progress('Installing Python and dependencies', 'This can take a while. Freequency keeps these dependencies separate from system Python.');
+    } else progress('Checking installed dependencies', 'Reusing downloaded packages and completing any interrupted setup.');
+    await run(uvExe(root), ['sync', '--locked', '--python', '3.11'], options);
+    progress('Testing the GPU', 'Checking that the installed music engine can use CUDA.');
+    await run(python(root), ['-c', "import torch; assert torch.cuda.is_available(), 'CUDA unavailable. Update your NVIDIA driver.'; torch.empty(1, device='cuda')"], options);
+    if (runtimeOnly) return;
+    progress('Downloading music models', 'The model files are large. A retry reuses downloads that have already completed.');
+    await run(uvExe(root), ['run', '--no-sync', 'acestep-download', '--model', 'main'], options);
+  } else {
+    const installer = backend === 'rocm' ? require('./rocm-install.cjs').installRocm :
+      require('./xpu-cpu-install.cjs').installXpuOrCpu;
+    const runtime = await installer({kind:backend, app, uv:uvExe(root), run, env, progress});
+    signal?.throwIfAborted();
+    if (runtimeOnly) return;
+    progress('Downloading music models', 'Downloading the required ACE-Step model files. Other graphics runtimes are not installed.');
+    const interpreter = runtime?.python || runtime || path.join(app, 'venv_' + backend, 'Scripts', 'python.exe');
+    await run(interpreter, ['-m', 'acestep.model_downloader', '--model', 'main'],
+      { ...options, env: runtime?.env || env });
+  }
   await fs.writeFile(marker, '\n', { flag: 'a' });
 }
 
@@ -153,7 +172,15 @@ async function installed(root) {
     await exists(path.join(appDir(root), 'pyproject.toml')));
 }
 
-async function findExisting(candidates, check = installed) {
+async function reusable(root, backend) {
+  return Boolean(await findRuntime(root, { kind:backend }));
+}
+
+function classifyHardware(result) {
+  return chooseHardware(result).compatibility;
+}
+
+async function findExisting(candidates, check = reusable) {
   for (const candidate of new Set(candidates.filter(Boolean))) {
     if (await check(candidate)) return candidate;
   }
@@ -201,16 +228,22 @@ async function prepareSongwriter(model, progress, signal) {
   if (!response.ok || (await response.json()).status !== 'success') throw new Error('The Songwriter model download did not finish.');
 }
 
-async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal,
+async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal, backend = 'cuda',
   provision = managedSetup, find = findExisting, songwriter = prepareSongwriter }) {
   progress('Looking for existing components', 'Freequency only installs what is missing.');
   if (platform !== 'win32' || arch !== 'x64') throw new Error('This automatic installer is for 64-bit Windows on Intel or AMD processors.');
   const settings = store.state.settings;
-  const external = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
+  let external = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
+  if (!external && backend === null) external = await find([managedRoot]);
   signal?.throwIfAborted();
-  if (!external) await provision(managedRoot, progress, undefined, signal);
+  if (!external) {
+    if (!['cuda','rocm','xpu','cpu'].includes(backend)) throw new Error('No compatible automatic setup was selected.');
+    await provision(managedRoot, progress, undefined, signal, backend);
+  }
   signal?.throwIfAborted();
+  if (external && settings.enginePath !== external) delete settings.engineRuntime;
   settings.enginePath = external || managedRoot;
+  if (!external) settings.engineRuntime = backend;
   store.save();
   const extras = components(settings);
   if (extras.songwriterEnabled) {
@@ -221,10 +254,18 @@ async function prepare({ store, managedRoot, candidates, progress, platform = pr
 }
 
 async function inspectSetup({ store, driveDir, managedRoot, candidates, modelList = ollamaTags,
-  find = findExisting, isInstalled = installed, fileExists = exists, stat = fs.statfs }) {
+  find = findExisting, isInstalled = reusable, fileExists = exists, stat = fs.statfs, detect = hardware }) {
   const settings = store.state.settings;
   const engine = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
-  const managedReady = !engine && await isInstalled(managedRoot) && await fileExists(path.join(managedRoot, 'ready-' + revision));
+  let managedReady = false;
+  if (!engine) {
+    for (const kind of ['cuda','rocm','xpu','cpu']) {
+      const marker = path.join(managedRoot, 'ready-' + revision + (kind === 'cuda' ? '' : '-' + kind));
+      if (await fileExists(marker) && await isInstalled(managedRoot, kind)) { managedReady=true; break; }
+    }
+  }
+  const {compatibility, backend} = engine || managedReady ? {compatibility:'reuse',backend:null} :
+    chooseHardware(await detect(driveDir).catch(() => ({platform:process.platform,arch:process.arch})));
   let freeGB = null;
   try {
     const disk = await stat(driveDir, { bigint: true });
@@ -234,10 +275,10 @@ async function inspectSetup({ store, driveDir, managedRoot, candidates, modelLis
   let models = [];
   try { models = await modelList(); } catch {}
   const hasModel = models.some(entry => entry.name === songwriterModel || entry.model === songwriterModel);
-  return { engine: engine || (managedReady ? managedRoot : null), destination: managedRoot, freeGB,
+  return { engine: engine || (managedReady ? managedRoot : null), destination: managedRoot, compatibility, backend, freeGB,
     engineModelGB: engine || managedReady ? 0 : 10,
     engineFreeGB: engine || managedReady ? 0 : recommendedFreeBytes / 10 ** 9,
     songwriterModel, songwriterModelGB: hasModel ? 0 : modelGB[songwriterModel], songwriterEnabled };
 }
 
-module.exports = { prepare, installed, findExisting, managedSetup, savedEnginePath, diskSpaceMessage, inspectSetup };
+module.exports = { prepare, installed, reusable, classifyHardware, findExisting, managedSetup, savedEnginePath, diskSpaceMessage, inspectSetup };

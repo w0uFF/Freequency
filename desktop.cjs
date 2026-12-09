@@ -7,7 +7,7 @@ const { pathToFileURL } = require('node:url');
 const { createDiagnostics } = require('./src/diagnostics.cjs');
 const { createHost } = require('./src/server.cjs');
 const { checkUpdates } = require('./launcher/updates.cjs');
-const { prepare, installed, savedEnginePath, inspectSetup } = require('./launcher/setup.cjs');
+const { prepare, reusable, savedEnginePath, inspectSetup } = require('./launcher/setup.cjs');
 
 const appId = 'org.w0uffware.freequency';
 app.setAppUserModelId(appId);
@@ -17,7 +17,7 @@ const iconPath = path.join(__dirname, 'build', 'icon.png');
 const webPreferences = { contextIsolation: true, sandbox: true, nodeIntegration: false };
 let host, studio, setup, tray, url, diagnostics, setupAttempt, setupStage = 'setup_probe';
 let preparing = false, choosing = false, quitting = false, studioReady = false;
-let selectedRoot = null, selectedDestination = null, setupAbort = null, closeAfterCancel = false, chooserOnly = false;
+let setupPlan = null, selectedRoot = null, selectedDestination = null, setupAbort = null, closeAfterCancel = false, chooserOnly = false;
 let updateAvailable, updateCheck, startupCheckDone = false;
 const updatesSupported = () => app.isPackaged && process.platform === 'win32' && process.arch === 'x64';
 const updateChecksEnabled = () => host.store.state.launcher?.checkForUpdates !== false;
@@ -80,6 +80,15 @@ function refreshTrayMenu() {
 }
 
 
+let lastTrayNotice = 0;
+function notifyStillRunning() {
+  const now = Date.now();
+  if (process.platform !== 'win32' || quitting || !tray || now - lastTrayNotice < 2500) return;
+  lastTrayNotice = now;
+  tray.displayBalloon({ title: 'Freequency is still running',
+    content: 'Use the Freequency icon beside the clock to reopen it or exit.' });
+}
+
 async function showDiagnosticReport() {
   const report = diagnostics?.report(6);
   if (!report) return;
@@ -111,7 +120,7 @@ function openStudio() {
       icon: iconPath, autoHideMenuBar: true, webPreferences });
     secure(studio, target => { try { return new URL(target).origin === url; } catch { return false; } }, true);
     studio.loadURL(url).catch(error => { diagnostics?.add('desktop_load', error); dialog.showErrorBox('Freequency', error.message); });
-    studio.on('close', event => { if (!quitting) { event.preventDefault(); studio.hide(); } });
+    studio.on('close', event => { if (!quitting) { event.preventDefault(); studio.hide(); notifyStillRunning(); } });
   }
   if (studio.isMinimized()) studio.restore();
   studio.show();
@@ -126,7 +135,7 @@ function showStudio(mode = preferredInterface()) {
   studioReady = true;
   if (setup) setup.close();
   if (mode === 'web') {
-    shell.openExternal(url).catch(error => {
+    shell.openExternal(new URL('/?interface=browser', url).href).catch(error => {
       diagnostics?.add('browser_open', error);
       dialog.showErrorBox('Could not open your browser', 'Freequency will open in the desktop app instead.');
       openStudio();
@@ -148,6 +157,7 @@ function reopen(mode) {
 
 function showSetup(readyOnly = false) {
   if (setup) { setup.show(); setup.focus(); return; }
+  setupPlan = null;
   selectedRoot = null;
   selectedDestination = null;
   chooserOnly = readyOnly === true;
@@ -206,6 +216,7 @@ async function setupContext() {
 
 async function sendPlan() {
   const window = setup;
+  setupPlan = null;
   try {
     if (chooserOnly) {
       window.webContents.send('setup:ready', { remember: host.store.state.settings.rememberInterface === true });
@@ -214,7 +225,10 @@ async function sendPlan() {
     const { driveDir, managedRoot, candidates } = await setupContext();
     const settings = selectedRoot ? { ...host.store.state.settings, enginePath: selectedRoot } : host.store.state.settings;
     const plan = await inspectSetup({ store: { state: { settings } }, driveDir, managedRoot, candidates });
-    if (window === setup && !window.isDestroyed()) window.webContents.send('setup:plan', plan);
+    if (window === setup && !window.isDestroyed()) {
+      setupPlan = plan;
+      window.webContents.send('setup:plan', plan);
+    }
   } catch (error) {
     diagnostics?.add('setup_probe', error);
     if (window === setup && !window.isDestroyed()) progress('Could not inspect setup', 'Retry or choose an existing ACE-Step folder.', true);
@@ -228,10 +242,14 @@ function launchChosenMode(mode, remember) {
   showStudio(mode);
 }
 
-async function startSetup(songwriterEnabled, mode, remember) {
+async function startSetup(songwriterEnabled, mode, remember, backend) {
   if (preparing || choosing || typeof songwriterEnabled !== 'boolean' ||
     typeof remember !== 'boolean' || !['desktop', 'web'].includes(mode)) return;
   if (chooserOnly) { launchChosenMode(mode, remember); return; }
+  if (!setupPlan || setupPlan.backend !== backend || (!backend && !setupPlan.engine)) {
+    progress('Check your setup first', 'Recheck this PC before choosing which tools to install.', true);
+    return;
+  }
   preparing = true;
   setupAttempt = diagnostics?.newAttempt();
   setupAbort = new AbortController();
@@ -241,10 +259,13 @@ async function startSetup(songwriterEnabled, mode, remember) {
     if (selectedDestination) {
       host.store.state.launcher = { ...host.store.state.launcher, engineDestination: selectedDestination };
     }
-    if (selectedRoot) host.store.state.settings.enginePath = selectedRoot;
+    if (selectedRoot && selectedRoot !== host.store.state.settings.enginePath) {
+      host.store.state.settings.enginePath = selectedRoot;
+      delete host.store.state.settings.engineRuntime;
+    }
     host.store.state.settings.songwriterEnabled = songwriterEnabled;
     host.store.save();
-    await prepare({ store: host.store, managedRoot, candidates, progress, signal });
+    await prepare({ store: host.store, managedRoot, candidates, progress, signal, backend });
     signal.throwIfAborted();
     const final = path.join(dir, 'setup-complete-v1');
     require('node:fs').writeFileSync(final, '\n', { flag: 'a' });
@@ -272,10 +293,18 @@ function cancelSetup(close = false) {
 }
 
 function registerSetup() {
+  ipcMain.on('setup:cpu', event => {
+    if (!fromSetup(event) || preparing || choosing || chooserOnly || !setupPlan?.backend || setupPlan.engine) return;
+    setupPlan = { ...setupPlan, backend:'cpu', compatibility:'cpu_candidate' };
+    setup.webContents.send('setup:plan', setupPlan);
+  });
+  ipcMain.on('setup:engine-guide', event => {
+    if (fromSetup(event)) void shell.openExternal('https://github.com/ACE-Music/ACE-Step-1.5/blob/dce621408bee8c31b4fcf4811682eb9359e1bc94/docs/en/INSTALL.md').catch(() => {});
+  });
   ipcMain.on('setup:diagnostics', event => { if (fromSetup(event)) void showDiagnosticReport(); });
   ipcMain.on('setup:renderer-error', event => { if (fromSetup(event)) diagnostics?.add('renderer_error'); });
   ipcMain.on('setup:inspect', event => { if (fromSetup(event) && !preparing && !choosing) void sendPlan(); });
-  ipcMain.on('setup:start', (event, songwriterEnabled, mode, remember) => { if (fromSetup(event)) void startSetup(songwriterEnabled, mode, remember); });
+  ipcMain.on('setup:start', (event, songwriterEnabled, mode, remember, backend) => { if (fromSetup(event)) void startSetup(songwriterEnabled, mode, remember, backend); });
   ipcMain.on('setup:cancel', event => { if (fromSetup(event)) cancelSetup(); });
   ipcMain.on('setup:skip', event => { if (fromSetup(event) && !preparing && !choosing) showStudio('desktop'); });
   ipcMain.on('setup:choose-destination', async event => {
@@ -294,12 +323,12 @@ function registerSetup() {
     if (!fromSetup(event) || preparing || choosing || chooserOnly) return;
     choosing = true;
     try {
-      const result = await dialog.showOpenDialog(setup, { title: 'Choose ACE-Step-Local', properties: ['openDirectory'] });
+      const result = await dialog.showOpenDialog(setup, { title: 'Choose an existing ACE-Step folder', properties: ['openDirectory'] });
       if (result.canceled) return;
       const root = result.filePaths[0];
-      if (!await installed(root)) {
+      if (!await reusable(root)) {
         diagnostics?.add('setup_reuse', { code: 'ENOENT' });
-        progress('ACE-Step was not found there', 'Choose the folder containing ACE-Step-1.5-main and tools, or retry automatic setup.', true);
+        progress('ACE-Step was not found there', 'Choose an ACE-Step folder with a working CUDA, ROCm, Intel XPU or CPU runtime.', true);
         return;
       }
       selectedRoot = root;
@@ -318,7 +347,9 @@ else {
   app.whenReady().then(async () => {
     const dir = app.getPath('userData');
     diagnostics = createDiagnostics(dir);
-    host = createHost({ dir, port: 0, diagnostics });
+    host = createHost({ dir, port: 0, diagnostics, onLastBrowserClosed: () => {
+      if (!studio?.isVisible() && !setup?.isVisible()) notifyStillRunning();
+    } });
     url = await host.start();
     const icon = nativeImage.createFromPath(iconPath);
     tray = new Tray(icon.resize({ width: 20, height: 20 }));
@@ -328,7 +359,7 @@ else {
     registerSetup();
     if (app.isPackaged && process.platform === 'win32' &&
       (!existsSync(path.join(app.getPath('userData'), 'setup-complete-v1')) ||
-      !await installed(host.store.state.settings.enginePath))) showSetup();
+      !await reusable(host.store.state.settings.enginePath))) showSetup();
     else if (host.store.state.settings.rememberInterface === true || !app.isPackaged || process.platform !== 'win32') showStudio();
     else showSetup(true);
   }).catch(error => { diagnostics?.add('app_start', error); dialog.showErrorBox('Freequency could not start', error.message); app.quit(); });

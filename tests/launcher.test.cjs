@@ -66,7 +66,7 @@ test('engine discovery skips partial layouts without modifying them', async t =>
   await create(ready, 'ACE-Step-1.5-main/.venv/Scripts/python.exe');
   await create(ready, 'tools/uv.exe');
   assert.equal(await installed(partial), false);
-  assert.equal(await findExisting([partial, ready, ready]), ready);
+  assert.equal(await findExisting([partial, ready, ready], installed), ready);
   assert.deepEqual(await fs.readdir(partial), ['ACE-Step-1.5-main']);
 });
 
@@ -91,7 +91,7 @@ test('interrupted model setup can retry and completed managed setup is reused', 
   fail = false;
   await managedSetup(root, progress, run);
   assert.ok(calls.some(args => args.join(' ') === 'sync --locked --python 3.11'));
-  assert.ok(calls.some(args => args.join(' ') === 'run --no-sync acestep-download --model acestep-v15-turbo'));
+  assert.ok(calls.some(args => args.join(' ') === 'run --no-sync acestep-download --model main'));
   const count = calls.length;
   await managedSetup(root, progress, run);
   assert.equal(calls.length, count);
@@ -145,4 +145,43 @@ test('cancellation stops before any further component or saved engine change', a
   await assert.rejects(prepare(options), { name: 'AbortError' });
   assert.deepEqual(calls, []);
   assert.equal(store.state.settings.enginePath, undefined);
+});
+
+test('fresh setup provisions only the selected backend and saves it only after success', async () => {
+  for (const backend of ['cuda','rocm','xpu','cpu']) {
+    const actual = [];
+    const { options, store } = setup({
+      backend,
+      provision: async (_root, _progress, _execute, _signal, selected) => { actual.push(selected); },
+      find: async () => null,
+    });
+    await prepare(options);
+    assert.deepEqual(actual, [backend]);
+    assert.equal(store.state.settings.engineRuntime, backend);
+  }
+  const { options } = setup({ backend:'auto', find:async()=>null, provision:async()=>assert.fail('downloaded unselected backend') });
+  await assert.rejects(prepare(options), /No compatible automatic setup/);
+});
+
+test('managed CPU setup never downloads CUDA wheels or a separate language model', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fq-cpu-managed-'));
+  t.after(() => fs.rm(root, {recursive:true, force:true}));
+  const app = path.join(root,'ACE-Step-1.5-main');
+  await fs.mkdir(app,{recursive:true});
+  await fs.mkdir(path.join(root,'tools'));
+  await fs.writeFile(path.join(root,'tools','uv.exe'),'fixture');
+  await fs.writeFile(path.join(app,'pyproject.toml'),'fixture');
+  const calls=[];
+  await managedSetup(root, ()=>{}, async (_exe,args) => {
+    calls.push(args);
+    if (args.includes('venv')) {
+      const scripts = path.join(app,'venv_cpu','Scripts');
+      await fs.mkdir(scripts,{recursive:true});
+      await fs.writeFile(path.join(scripts,'python.exe'),'fixture');
+    }
+  }, undefined, 'cpu');
+  assert.equal(calls.filter(args=>args.includes('--torch-backend')).length,1);
+  assert.ok(calls.some(args=>args.includes('--torch-backend')&&args.includes('cpu')));
+  assert.ok(!calls.some(args=>args.includes('sync')||args.some(a=>/rocm|xpu/.test(a))));
+  assert.ok(calls.some(args=>args.join(' ') === '-m acestep.model_downloader --model main'));
 });
