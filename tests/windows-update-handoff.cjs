@@ -43,7 +43,8 @@ const processes = async terminate => {
     const installer = path.join(folder, path.basename(newSetup));
     await fs.copyFile(newSetup, installer);
     const sha256 = createHash('sha256').update(await fs.readFile(installer)).digest('hex');
-    await launchHandoff({ staged: { folder, installer, sha256 }, installedApp: installed, pid: parent.pid });
+    assert.equal(parent.exitCode, null, 'The fixture parent must still be running.');
+    await launchHandoff({ staged: { folder, installer, sha256 }, installedApp: installed, pid: parent.pid, diagnosticPhases: true });
     assert.equal(await processes(), '', 'The update should wait for the owner process to exit.');
     await Promise.all([once(parent, 'exit'), Promise.resolve().then(() => parent.kill())]);
     const deadline = Date.now() + 100_000;
@@ -54,6 +55,8 @@ const processes = async terminate => {
     assert.equal(await fs.readFile(state, 'utf8').then(text => text.trim()), 'preserve-on-reinstall');
     console.log('Verified Windows update handoff waited for exit, preserved the library and reopened from the same directory.');
   } finally {
+    const phases = await fs.readFile(path.join(folder, 'handoff-phases.txt'), 'utf8').catch(() => '(helper never reached its first step)');
+    console.log('Update helper phases:', phases.trim());
     parent.kill();
     await processes(true).catch(() => {});
     await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
