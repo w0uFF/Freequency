@@ -54,7 +54,8 @@ async function launchHandoff({ staged, installedApp, pid = process.pid, platform
   const nonce = randomUUID();
   await writeFile(ack, '', { flag: 'wx' });
   const ps = path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const child = spawnProcess(ps, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', handoffScript], {
+  const encoded = Buffer.from(handoffScript, 'utf16le').toString('base64');
+  const child = spawnProcess(ps, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
     windowsHide: true, detached: true, stdio: 'ignore',
     env: { ...process.env, FQ_PARENT_PID: String(pid), FQ_UPDATE_EXE: staged.installer,
       FQ_APP_EXE: installedApp, FQ_UPDATE_HASH: staged.sha256, FQ_UPDATE_ACK: ack, FQ_UPDATE_NONCE: nonce },
@@ -64,7 +65,7 @@ async function launchHandoff({ staged, installedApp, pid = process.pid, platform
   try {
     for (;;) {
       signal.throwIfAborted();
-      if (error || child.exitCode != null || child.signalCode != null) throw error || Error('Could not start the Windows update helper.');
+      if (error || child.exitCode != null || child.signalCode != null) throw error || Error('Could not start the Windows update helper (exit ' + (child.exitCode ?? 'unknown') + ').');
       if (await readFile(ack, 'utf8') === nonce) {
         child.unref();
         return;
