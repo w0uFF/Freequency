@@ -1,3 +1,9 @@
+# Freequency v0.2.0-exp.19
+
+- Review required and optional components before downloading. AI Songwriter is opt-in.
+- Display detected components, estimated model downloads, and drive space separately.
+- Cancel setup without removing music or existing installations.
+
 # Freequency v0.2.0-exp.18
 
 - Reuse the engine path saved by older Freequency installs.

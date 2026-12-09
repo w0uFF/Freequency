@@ -11,17 +11,30 @@
 <body>
   <main>
     <header><span class="mark" aria-hidden="true">FQ</span><div><h1>Freequency</h1><p>Your local music studio</p></div></header>
-    <section aria-live="polite">
+    <section id="configuration" aria-labelledby="componentsHeading">
+      <h2 id="componentsHeading">Choose components</h2>
+      <div class="component">
+        <label><input type="checkbox" checked disabled> ACE-Step music engine <small>Required</small></label>
+        <p id="engineState">Looking for an existing installation…</p>
+        <button id="existing" type="button">Use an existing ACE-Step folder</button>
+      </div>
+      <div class="component">
+        <label><input id="songwriter" type="checkbox" disabled> AI Songwriter <small>Optional</small></label>
+        <p id="songwriterState">Local lyric and style suggestions. Not needed to generate music.</p>
+      </div>
+      <dl class="storage"><div><dt>Model downloads</dt><dd id="downloads">Checking…</dd></div><div><dt>Free on this drive</dt><dd id="space">Checking…</dd></div></dl>
+      <p class="note" id="spaceNote" aria-live="polite"></p>
+    </section>
+    <section id="progressPanel" aria-live="polite" hidden>
       <h2 id="stage">Getting ready</h2>
       <p id="detail">Checking for music tools you already have.</p>
       <progress id="progress" aria-label="Setup is running"></progress>
     </section>
-    <div id="actions" hidden>
-      <button id="retry" type="button">Retry setup</button>
-      <button id="existing" type="button">Use an existing ACE-Step folder</button>
+    <div id="actions">
+      <button id="retry" type="button" disabled>Continue setup</button>
+      <button id="close" type="button">Cancel setup</button>
       <button id="skip" type="button">Open studio without setup</button>
     </div>
-    <p class="note">A fresh setup downloads missing tools and models. Existing compatible installs can be reused. Your songs and settings stay on this PC.</p>
   </main>
 </body>
 </html>

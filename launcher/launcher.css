@@ -15,3 +15,16 @@ button { font: inherit; color: inherit; cursor: pointer; border: 1px solid #6655
 #retry { background: #c1a8ff; color: #171121; border-color: #c1a8ff; font-weight: 650; }
 button:focus-visible { outline: 2px solid #e0d0ff; outline-offset: 3px; }
 .note { margin-top: 16px; font-size: 13px; }
+.component { display: grid; gap: 5px; padding: 11px 0; border-top: 1px solid #37344b; }
+.component:first-of-type { margin-top: 9px; }
+.component label { font-weight: 650; }
+.component input { accent-color: #b9a1ff; margin: 0 7px 0 0; }
+.component small { font-size: 11px; color: #b7b2c8; margin-left: 6px; font-weight: 400; }
+.component p { color: #c4bfd4; overflow-wrap: anywhere; }
+.component button { justify-self: start; padding: 4px 9px; font-size: 13px; }
+.storage { margin: 7px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.storage div { padding: 7px 9px; border-radius: 6px; background: #28233a; }
+.storage dt { font-size: 12px; color: #b7b2c8; }
+.storage dd { margin: 0; font-weight: 650; }
+#spaceNote { margin-top: 9px; }
+button:disabled { opacity: .6; cursor: default; }

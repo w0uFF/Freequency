@@ -4,13 +4,14 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { ensure, startOllama } = require('../src/dependencies.cjs');
+const { startOllama } = require('../src/dependencies.cjs');
 const { components } = require('../src/components.cjs');
 
 const revision = 'dce621408bee8c31b4fcf4811682eb9359e1bc94';
 const uvUrl = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip';
 const uvHash = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a';
 const recommendedFreeBytes = 50 * 10 ** 9;
+const modelGB = { 'qwen3:1.7b': 1.4, 'qwen3:4b': 2.5, 'qwen3:8b': 5.2, 'qwen3:14b': 9.3 };
 
 function diskSpaceMessage(freeBytes) {
   const available = (Number(freeBytes) / 10 ** 9).toFixed(1);
@@ -39,26 +40,36 @@ async function exists(file) {
   catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; }
 }
 
-function command(exe, args, { cwd, env, timeout = 120_000 } = {}) {
+function command(exe, args, { cwd, env, timeout = 120_000, signal } = {}) {
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(exe, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '';
+    let output = '', stopping;
     for (const stream of [child.stdout, child.stderr]) {
       stream.setEncoding('utf8');
       stream.on('data', chunk => { output = (output + chunk).slice(-4096); });
     }
-    const timer = setTimeout(() => {
+    function stop(error) {
+      if (stopping || child.exitCode !== null || child.signalCode !== null) return;
+      stopping = error;
       if (child.pid && process.platform === 'win32') {
-        spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+        const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+        killer.once('error', () => child.kill());
+        killer.once('exit', code => { if (code !== 0) child.kill(); });
       } else child.kill();
-      reject(new Error('This step timed out. Check your connection, then retry.'));
-    }, timeout);
-    child.once('error', error => { clearTimeout(timer); reject(error); });
+    }
+    const abort = () => stop(signal.reason);
+    const timer = setTimeout(() => stop(new Error('This step timed out. Check your connection, then retry.')), timeout);
+    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); };
+    child.once('error', error => { cleanup(); reject(stopping || error); });
     child.once('close', code => {
-      clearTimeout(timer);
-      if (code === 0) resolve(output);
+      cleanup();
+      if (stopping) reject(stopping);
+      else if (code === 0) resolve(output);
       else reject(new Error(output.trim() || `${path.basename(exe)} exited with code ${code}.`));
     });
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
   });
 }
 
@@ -75,14 +86,16 @@ async function archive(url, dest, hash, run) {
   return path.join(dest, 'out');
 }
 
-async function managedSetup(root, progress, run = command) {
+async function managedSetup(root, progress, execute = command, signal) {
+  const run = (exe, args, options) => { signal?.throwIfAborted(); return execute(exe, args, { ...options, signal }); };
+  signal?.throwIfAborted();
   await fs.mkdir(root, { recursive: true });
   const app = appDir(root);
   const marker = path.join(root, 'ready-' + revision);
   if (await exists(marker) && await installed(root)) return;
   progress('Checking Windows and GPU', 'Checking for an NVIDIA GPU and space for the music models.');
   try { await run('nvidia-smi.exe', ['--query-gpu=name,driver_version', '--format=csv,noheader']); }
-  catch { throw new Error('Automatic setup needs an NVIDIA GPU with a working driver. You can still open Freequency to manage your library.'); }
+  catch { signal?.throwIfAborted(); throw new Error('Automatic setup needs an NVIDIA GPU with a working driver. You can still open Freequency to manage your library.'); }
   const disk = await fs.statfs(root, { bigint: true });
   const freeBytes = disk.bavail * disk.bsize;
   if (freeBytes < BigInt(recommendedFreeBytes) && !await exists(path.join(app, 'pyproject.toml'))) {
@@ -147,21 +160,35 @@ async function findExisting(candidates, check = installed) {
   return null;
 }
 
-async function ollamaTags() {
-  const response = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(2000), redirect: 'error' });
+function withTimeout(signal, ms) {
+  const deadline = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
+
+async function ollamaTags(signal) {
+  const response = await fetch('http://127.0.0.1:11434/api/tags', { signal: withTimeout(signal, 2000), redirect: 'error' });
   if (!response.ok) throw new Error('The local Songwriter is not reachable.');
   const result = await response.json();
   if (!Array.isArray(result.models)) throw new Error('The port is not serving an Ollama API.');
   return result.models;
 }
 
-async function prepareSongwriter(model, progress) {
+async function prepareSongwriter(model, progress, signal) {
   let models;
-  try { models = await ollamaTags(); } catch {}
+  try { models = await ollamaTags(signal); } catch { signal?.throwIfAborted(); }
   if (!models) {
+    const { locate } = require('../src/dependencies.cjs');
+    if (!locate('ollama')) {
+      progress('Installing Ollama', 'Preparing the optional local Songwriter tools.');
+      await command('winget', ['install', '--id', 'Ollama.Ollama', '-e', '--source', 'winget',
+        '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'],
+        { timeout: 30 * 60_000, signal });
+      if (!locate('ollama')) throw new Error('Ollama installed but was not detected. Restart Freequency or uncheck Songwriter.');
+    }
+    signal?.throwIfAborted();
     await startOllama();
     for (let attempt = 0; attempt < 30 && !models; attempt++) {
-      try { models = await ollamaTags(); } catch { await new Promise(resolve => setTimeout(resolve, 1000)); }
+      try { models = await ollamaTags(signal); } catch { signal?.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 1000)); }
     }
   }
   if (!models) throw new Error('The local Songwriter did not start.');
@@ -169,28 +196,48 @@ async function prepareSongwriter(model, progress) {
   progress('Downloading the Songwriter model', 'Preparing local lyrics and style suggestions.');
   const response = await fetch('http://127.0.0.1:11434/api/pull', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, stream: false }), signal: AbortSignal.timeout(60 * 60_000), redirect: 'error'
+    body: JSON.stringify({ model, stream: false }), signal: withTimeout(signal, 60 * 60_000), redirect: 'error'
   });
   if (!response.ok || (await response.json()).status !== 'success') throw new Error('The Songwriter model download did not finish.');
 }
 
-async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch,
-  provision = managedSetup, find = findExisting, dependency = ensure, songwriter = prepareSongwriter }) {
+async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal,
+  provision = managedSetup, find = findExisting, songwriter = prepareSongwriter }) {
   progress('Looking for existing components', 'Freequency only installs what is missing.');
   if (platform !== 'win32' || arch !== 'x64') throw new Error('This automatic installer is for 64-bit Windows on Intel or AMD processors.');
   const settings = store.state.settings;
   const external = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
-  if (!external) await provision(managedRoot, progress);
+  signal?.throwIfAborted();
+  if (!external) await provision(managedRoot, progress, undefined, signal);
+  signal?.throwIfAborted();
   settings.enginePath = external || managedRoot;
   store.save();
-  progress('Checking audio export', 'Looking for FFmpeg and installing it if needed.');
-  await dependency('ffmpeg');
   const extras = components(settings);
   if (extras.songwriterEnabled) {
     progress('Checking Songwriter', 'Looking for a local Ollama installation and model.');
-    await songwriter(extras.songwriterModel, progress);
+    await songwriter(extras.songwriterModel, progress, signal);
   }
   return settings.enginePath;
 }
 
-module.exports = { prepare, installed, findExisting, managedSetup, savedEnginePath, diskSpaceMessage };
+async function inspectSetup({ store, driveDir, managedRoot, candidates, modelList = ollamaTags,
+  find = findExisting, isInstalled = installed, fileExists = exists, stat = fs.statfs }) {
+  const settings = store.state.settings;
+  const engine = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
+  const managedReady = !engine && await isInstalled(managedRoot) && await fileExists(path.join(managedRoot, 'ready-' + revision));
+  let freeGB = null;
+  try {
+    const disk = await stat(driveDir, { bigint: true });
+    freeGB = Number(disk.bavail * disk.bsize) / 10 ** 9;
+  } catch {}
+  const { songwriterEnabled, songwriterModel } = components(settings);
+  let models = [];
+  try { models = await modelList(); } catch {}
+  const hasModel = models.some(entry => entry.name === songwriterModel || entry.model === songwriterModel);
+  return { engine: engine || (managedReady ? managedRoot : null), freeGB,
+    engineModelGB: engine || managedReady ? 0 : 10,
+    engineFreeGB: engine || managedReady ? 0 : recommendedFreeBytes / 10 ** 9,
+    songwriterModel, songwriterModelGB: hasModel ? 0 : modelGB[songwriterModel], songwriterEnabled };
+}
+
+module.exports = { prepare, installed, findExisting, managedSetup, savedEnginePath, diskSpaceMessage, inspectSetup };

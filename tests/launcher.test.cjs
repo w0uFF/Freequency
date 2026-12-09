@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { prepare, installed, findExisting, managedSetup, savedEnginePath, diskSpaceMessage } = require('../launcher/setup.cjs');
+const { prepare, installed, findExisting, managedSetup, savedEnginePath, diskSpaceMessage, inspectSetup } = require('../launcher/setup.cjs');
 
 function setup(overrides = {}) {
   const calls = [];
@@ -13,17 +13,20 @@ function setup(overrides = {}) {
   const options = { store, managedRoot: '/private', candidates: ['/existing'], platform: 'win32', arch: 'x64',
     progress: () => {}, find: async () => null,
     provision: async root => { calls.push(['ace', root]); },
-    dependency: async name => { calls.push(['dependency', name]); },
     songwriter: async model => { calls.push(['songwriter', model]); },
     ...overrides };
   return { calls, options, store };
 }
 
-test('fresh launcher sets up ACE-Step, exports and Songwriter on Windows', async () => {
+test('fresh launcher installs only ACE-Step unless Songwriter is enabled', async () => {
   const { calls, options, store } = setup();
   assert.equal(await prepare(options), '/private');
   assert.equal(store.state.settings.enginePath, '/private');
-  assert.deepEqual(calls, [['ace', '/private'], 'save', ['dependency', 'ffmpeg'], ['songwriter', 'qwen3:4b']]);
+  assert.deepEqual(calls, [['ace', '/private'], 'save']);
+  calls.length = 0;
+  store.state.settings.songwriterEnabled = true;
+  await prepare(options);
+  assert.deepEqual(calls, [['ace', '/private'], 'save', ['songwriter', 'qwen3:4b']]);
 });
 
 test('launcher reuses an existing engine and respects disabled Songwriter', async () => {
@@ -32,7 +35,7 @@ test('launcher reuses an existing engine and respects disabled Songwriter', asyn
   } });
   store.state.settings = { enginePath: '/selected', songwriterEnabled: false };
   assert.equal(await prepare(options), '/selected');
-  assert.deepEqual(calls, ['save', ['dependency', 'ffmpeg']]);
+  assert.deepEqual(calls, ['save']);
 });
 
 test('launcher does not commit unfinished engine setup or install other tools after failure', async () => {
@@ -114,4 +117,32 @@ test('disk warning differentiates required disk space, download size, and availa
   assert.match(message, /not a 50 GB download/);
   assert.match(message, /31\.3 GB free/);
   assert.match(message, /existing folder below/);
+});
+
+test('setup estimates only missing models without starting Ollama', async () => {
+  const { store } = setup();
+  const options = { store, driveDir: '/test', managedRoot: '/private', candidates: [],
+    find: async () => null, isInstalled: async () => false,
+    stat: async () => ({ bavail: 60_000_000_000n, bsize: 1n }),
+    modelList: async () => [] };
+  const clean = await inspectSetup(options);
+  assert.equal(clean.engineModelGB, 10);
+  assert.equal(clean.engineFreeGB, 50);
+  assert.equal(clean.freeGB, 60);
+  assert.equal(clean.songwriterModelGB, 2.5);
+  assert.equal(clean.songwriterEnabled, false);
+  const existing = await inspectSetup({ ...options, find: async () => '/existing', modelList: async () => [{ name: 'qwen3:4b' }] });
+  assert.equal(existing.engine, '/existing');
+  assert.equal(existing.engineModelGB, 0);
+  assert.equal(existing.engineFreeGB, 0);
+  assert.equal(existing.songwriterModelGB, 0);
+});
+
+test('cancellation stops before any further component or saved engine change', async () => {
+  const controller = new AbortController();
+  const { calls, options, store } = setup({ signal: controller.signal, provision: async () => controller.abort() });
+  store.state.settings.songwriterEnabled = true;
+  await assert.rejects(prepare(options), { name: 'AbortError' });
+  assert.deepEqual(calls, []);
+  assert.equal(store.state.settings.enginePath, undefined);
 });
