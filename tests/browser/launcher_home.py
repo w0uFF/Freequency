@@ -31,6 +31,11 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("heading", name="Freequency Launcher")).to_be_visible()
     page.get_by_role("checkbox", name="Remember my choice").check()
     page.get_by_role("button", name="Open in browser").click()
+    expect(page.get_by_text("Music tools", exact=True)).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    expect(page.get_by_role("button", name="Open desktop app")).to_be_hidden()
+    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_focused()
     page.get_by_text("Music tools", exact=True).click()
     page.get_by_role("button", name="Set up Songwriter").click()
     page.get_by_text("Advanced: use your own models", exact=True).click()
@@ -43,7 +48,7 @@ with sync_playwright() as playwright:
     page.get_by_text("Updates", exact=True).click()
     page.get_by_role("button", name="Check for updates", exact=True).click()
     page.get_by_text("Uninstall", exact=True).click()
-    page.get_by_role("button", name="Review uninstall").click()
+    page.get_by_role("button", name="Full uninstall").click()
     dialog = page.get_by_role("dialog")
     confirm = dialog.get_by_role("button", name="Uninstall everything", exact=False)
     expect(confirm).to_be_disabled()
@@ -53,7 +58,11 @@ with sync_playwright() as playwright:
     expect(dialog.get_by_role("status")).to_have_text("Fixture result")
     dialog.get_by_role("button", name="Cancel", exact=True).click()
     expect(dialog).to_be_hidden()
-    page.get_by_role("button", name="Close", exact=True).click()
+    page.get_by_role("button", name="Back to launcher").click()
+    expect(page.get_by_role("button", name="Settings", exact=True)).to_be_focused()
+    expect(page.get_by_role("button", name="Open desktop app")).to_be_visible()
+    page.get_by_role("button", name="Settings", exact=True).click()
+    page.get_by_role("button", name="Close launcher", exact=True).click()
     assert page.evaluate("launcherCalls") == [
         ["desktop", True, True, False], ["web", True, True, True], "songwriter", ["music", "custom-ace-model"], ["songwriter", "studio/writer:v2"], "check", "confirm", "cancel", "close",
     ]

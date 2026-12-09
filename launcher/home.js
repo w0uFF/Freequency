@@ -151,3 +151,13 @@ for (const [type, select] of [['music', localMusic], ['songwriter', localSongwri
     finally { button.disabled = false; }
   });
 }
+
+const settingsToggle = get('settings-toggle');
+function showSettings(show) {
+  get('home-view').hidden = show;
+  get('settings-view').hidden = !show;
+  settingsToggle.setAttribute('aria-expanded', String(show));
+  (show ? get('settings-title') : settingsToggle).focus();
+}
+settingsToggle.addEventListener('click', () => showSettings(get('settings-view').hidden));
+get('settings-back').addEventListener('click', () => showSettings(false));

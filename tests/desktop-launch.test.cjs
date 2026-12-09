@@ -13,7 +13,8 @@ const localUrl = 'http://127.0.0.1:49152';
 const idle = () => new Promise(resolve => setImmediate(resolve));
 const browserUrl = localUrl + '/?interface=browser';
 
-async function launcher({ configured = false, preference = 'both', failBrowser = false, autoCheck, rememberInterface = preference === 'web', jobs = [], availableBackends } = {}) {
+async function launcher({ configured = false, preference = 'both', failBrowser = false, autoCheck, rememberInterface = preference === 'web', jobs = [], availableBackends,
+  workArea = { x: 0, y: 0, width: 1920, height: 1040 } } = {}) {
   const app = new EventEmitter();
   Object.assign(app, {
     isPackaged: true, getPath: () => path.join(dir, 'test-user-data'), getVersion: () => '0.2.0-exp.20', setAppUserModelId() {},
@@ -36,18 +37,23 @@ async function launcher({ configured = false, preference = 'both', failBrowser =
       this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, send() {} });
       windows.push(this);
     }
-    loadFile(file) { this.file = file; return Promise.resolve(); }
+    loadFile(file) { this.file = file; if (this.options.frame === false) this.emit('ready-to-show'); return Promise.resolve(); }
     loadURL(url) { this.url = url; return Promise.resolve(); }
-    show() {}
-    hide() {}
+    show() { this.visible = true; }
+    hide() { this.visible = false; }
     isDestroyed() { return false; }
-    isVisible() { return false; }
+    isVisible() { return Boolean(this.visible); }
     focus() { this.focusCount = (this.focusCount || 0) + 1; }
-    isMinimized() { return false; }
+    maximize() { this.maximizeCount = (this.maximizeCount || 0) + 1; this.maximized = this.visible = true; }
+    isMinimized() { return Boolean(this.minimized); }
+    restore() { this.minimized = false; }
     close() { this.emit('closed'); }
   }
   const modules = {
-    electron: { app, BrowserWindow: Window, ipcMain: ipc, Tray: class extends EventEmitter {
+    electron: { app, BrowserWindow: Window, ipcMain: ipc,
+      screen: { getCursorScreenPoint: () => ({ x: workArea.x, y: workArea.y }),
+        getDisplayNearestPoint: () => ({ workArea }) },
+      Tray: class extends EventEmitter {
       setToolTip() {}
       displayBalloon(value) { balloons.push(value); }
       setContextMenu(value) { menu = value; }
@@ -167,6 +173,8 @@ test('installed users can launch from the standalone launcher and bypass it only
   assert.equal(run.windows.length, 1);
   const window = run.windows[0];
   assert.match(window.file, /launcher[/\\]home.html$/);
+  assert.equal(window.options.width, 660);
+  assert.equal(window.options.height, 398);
   assert.equal(run.settings('save', window, 'web', false, null, true), true);
   await idle();
   assert.equal(run.setups(), 0);
@@ -216,6 +224,41 @@ test('tray launcher reopens even with a remembered interface and persists launch
   assert.equal(run.settings('save', reopened, 'web', false, false), true);
   assert.equal(run.store.state.settings.rememberInterface, false);
   assert.equal(run.store.state.settings.interface, 'web');
+});
+
+test('only the launcher is frameless and compact, clamped to the cursor display work area', async () => {
+  const run = await launcher({ configured: true, rememberInterface: false,
+    workArea: { x: -380, y: 30, width: 380, height: 360 } });
+  const home = run.windows[0];
+  assert.equal(home.options.show, false);
+  assert.equal(home.options.frame, false);
+  assert.equal(home.options.fullscreen, undefined);
+  assert.equal(home.visible, true);
+  assert.equal(home.maximizeCount, undefined);
+  assert.equal(home.options.width, 380);
+  assert.equal(home.options.height, 360);
+  assert.equal(home.options.minWidth, 380);
+  assert.equal(home.options.minHeight, 340);
+  assert.equal(home.options.x, -380);
+  assert.equal(home.options.y, 30);
+
+  home.maximized = false;
+  home.minimized = true;
+  run.menu[0].click();
+  assert.equal(home.minimized, false);
+  assert.equal(home.maximized, false);
+  assert.equal(home.maximizeCount, undefined);
+  assert.equal(home.focusCount, 2);
+
+  run.menu.find(x => x.label === 'Open desktop app').click();
+  assert.equal(run.windows[1].options.frame, undefined);
+  assert.equal(home.visible, false);
+  run.menu[0].click();
+  assert.equal(home.visible, true);
+  assert.equal(home.maximizeCount, undefined);
+
+  run.launchTools(home, 'songwriter');
+  assert.equal(run.windows[2].options.frame, undefined);
 });
 
 test('launcher installs optional tools without opening a new studio or changing the remembered choice', async () => {

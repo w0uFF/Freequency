@@ -1,3 +1,8 @@
+# Freequency v0.2.0-exp.24
+
+- Open the launcher in a compact, frameless window with Desktop and Browser choices on the home screen.
+- Keep music tools, updates, and full uninstall under Settings. Full uninstall still requires confirmation and preserves the song library and downloaded installer.
+
 # Freequency v0.2.0-exp.19
 
 - Review required and optional components before downloading. AI Songwriter is opt-in.

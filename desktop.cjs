@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, shell, nativeImage, dialog, ipcMain, clipboard } = require('electron');
+const { app, BrowserWindow, Tray, Menu, shell, nativeImage, dialog, ipcMain, clipboard, screen } = require('electron');
 const { spawn } = require('node:child_process');
 const { performance } = require('node:perf_hooks');
 const { cleanupOwnedFiles, inspectInstallFolder } = require('./launcher/uninstall-cleanup.cjs');
@@ -125,17 +125,29 @@ function secure(window, canNavigate, allowIssueLink = false) {
 
 function showLauncher() {
   if (!launcherWindow) {
-    const window = new BrowserWindow({ title: 'Freequency Launcher', width: 640, height: 530,
-      minWidth: 400, minHeight: 395, icon: iconPath, backgroundColor: '#111116', autoHideMenuBar: true,
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const width = Math.min(660, area.width);
+    const height = Math.min(398, area.height);
+    const window = new BrowserWindow({ title: 'Freequency Launcher', frame: false, show: false, width, height,
+      x: area.x + Math.floor((area.width - width) / 2),
+      y: area.y + Math.floor((area.height - height) / 2),
+      minWidth: Math.min(400, width), minHeight: Math.min(340, height),
+      icon: iconPath, backgroundColor: '#17111e', autoHideMenuBar: true,
       webPreferences: { ...webPreferences, preload: path.join(__dirname, 'launcher', 'home-preload.cjs') } });
     launcherWindow = window;
     secure(window, target => target === launcherUrl);
     window.once('closed', () => { launcherWindow = null; uninstallConfirmation = null; });
+    window.once('ready-to-show', () => {
+      if (window.isDestroyed()) return;
+      window.show();
+      window.focus();
+    });
     window.loadFile(launcherPage).catch(error => {
       diagnostics?.add('desktop_load', error);
       if (!window.isDestroyed()) window.close();
       dialog.showErrorBox('Freequency Launcher', 'Could not open the launcher. Try again from the tray.');
     });
+    return;
   }
   if (launcherWindow.isMinimized()) launcherWindow.restore();
   launcherWindow.show();
