@@ -1,3 +1,8 @@
+# Freequency v0.2.0-exp.18
+
+- Reuse the engine path saved by older Freequency installs.
+- The setup window now shows available disk space and distinguishes it from download size.
+
 # Freequency v0.2.0-exp.17
 
 - Removed broken Cover and Remix creation without deleting prior audio or history.

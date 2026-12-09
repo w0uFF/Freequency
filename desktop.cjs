@@ -5,7 +5,7 @@ const { existsSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createHost } = require('./src/server.cjs');
-const { prepare, installed } = require('./launcher/setup.cjs');
+const { prepare, installed, savedEnginePath } = require('./launcher/setup.cjs');
 
 const appId = 'org.w0uffware.freequency';
 app.setAppUserModelId(appId);
@@ -74,8 +74,11 @@ async function startSetup(selected) {
   try {
     const dir = app.getPath('userData');
     const managedRoot = path.join(dir, 'engine', 'ace-step-v0.1.8');
+    const legacyRoot = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Freequency');
     const candidates = [
       selected, process.env.FREEQUENCY_ACE_ROOT,
+      await savedEnginePath(legacyRoot),
+      legacyRoot && path.join(legacyRoot, 'ACE-Step-Local'),
       path.join(path.dirname(process.execPath), 'ACE-Step-Local'),
       path.join(app.getPath('home'), 'ACE-Step-Local'),
       path.join(path.dirname(dir), 'Freequency', 'ACE-Step-Local')

@@ -10,7 +10,26 @@ const { components } = require('../src/components.cjs');
 const revision = 'dce621408bee8c31b4fcf4811682eb9359e1bc94';
 const uvUrl = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip';
 const uvHash = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a';
-const requiredSpace = 50 * 2 ** 30;
+const recommendedFreeBytes = 50 * 10 ** 9;
+
+function diskSpaceMessage(freeBytes) {
+  const available = (Number(freeBytes) / 10 ** 9).toFixed(1);
+  return `A fresh setup needs 50 GB of free disk space for models, installed tools, and temporary files. This is not a 50 GB download. This drive has ${available} GB free. If ACE-Step is already installed, choose its existing folder below.`;
+}
+
+async function savedEnginePath(dir) {
+  if (!dir || !path.isAbsolute(dir)) return null;
+  let file;
+  try {
+    file = await fs.open(path.join(dir, 'state.json'), 'r');
+    const info = await file.stat();
+    if (!info.isFile() || info.size > 32 * 2 ** 20) return null;
+    const saved = JSON.parse(await file.readFile('utf8')).settings?.enginePath;
+    return typeof saved === 'string' && path.isAbsolute(saved) ? saved : null;
+  } catch {
+    return null;
+  } finally { await file?.close().catch(() => {}); }
+}
 const appDir = root => path.join(root, 'ACE-Step-1.5-main');
 const uvExe = root => path.join(root, 'tools', 'uv.exe');
 const python = root => path.join(appDir(root), '.venv', 'Scripts', 'python.exe');
@@ -65,8 +84,9 @@ async function managedSetup(root, progress, run = command) {
   try { await run('nvidia-smi.exe', ['--query-gpu=name,driver_version', '--format=csv,noheader']); }
   catch { throw new Error('Automatic setup needs an NVIDIA GPU with a working driver. You can still open Freequency to manage your library.'); }
   const disk = await fs.statfs(root, { bigint: true });
-  if (disk.bavail * disk.bsize < BigInt(requiredSpace) && !await exists(path.join(app, 'pyproject.toml'))) {
-    throw new Error('The installation drive needs at least 50 GB free for first-time music setup.');
+  const freeBytes = disk.bavail * disk.bsize;
+  if (freeBytes < BigInt(recommendedFreeBytes) && !await exists(path.join(app, 'pyproject.toml'))) {
+    throw new Error(diskSpaceMessage(freeBytes));
   }
 
   if (!await exists(uvExe(root))) {
@@ -173,4 +193,4 @@ async function prepare({ store, managedRoot, candidates, progress, platform = pr
   return settings.enginePath;
 }
 
-module.exports = { prepare, installed, findExisting, managedSetup };
+module.exports = { prepare, installed, findExisting, managedSetup, savedEnginePath, diskSpaceMessage };

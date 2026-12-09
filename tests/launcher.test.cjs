@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { prepare, installed, findExisting, managedSetup } = require('../launcher/setup.cjs');
+const { prepare, installed, findExisting, managedSetup, savedEnginePath, diskSpaceMessage } = require('../launcher/setup.cjs');
 
 function setup(overrides = {}) {
   const calls = [];
@@ -92,4 +92,26 @@ test('interrupted model setup can retry and completed managed setup is reused', 
   const count = calls.length;
   await managedSetup(root, progress, run);
   assert.equal(calls.length, count);
+});
+
+test('older local settings recover only a usable absolute ACE-Step path', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'fq-legacy-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  assert.equal(await savedEnginePath(home), null);
+  const state = path.join(home, 'state.json');
+  const root = path.join(home, 'My Existing Engine');
+  await fs.writeFile(state, JSON.stringify({ settings: { enginePath: root }, jobs: [{ title: 'Private song' }] }));
+  assert.equal(await savedEnginePath(home), root);
+  await fs.writeFile(state, JSON.stringify({ settings: { enginePath: 'relative/path' } }));
+  assert.equal(await savedEnginePath(home), null);
+  await fs.writeFile(state, 'interrupted save');
+  assert.equal(await savedEnginePath(home), null);
+});
+
+test('disk warning differentiates required disk space, download size, and available space', () => {
+  const message = diskSpaceMessage(31_250_000_000n);
+  assert.match(message, /50 GB of free disk space/);
+  assert.match(message, /not a 50 GB download/);
+  assert.match(message, /31\.3 GB free/);
+  assert.match(message, /existing folder below/);
 });
