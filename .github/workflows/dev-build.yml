@@ -5,6 +5,8 @@ on:
     tags: ['v*-exp.*']
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 jobs:
   windows-dev-build:
     uses: ./.github/workflows/build.yml

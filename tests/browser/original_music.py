@@ -74,6 +74,19 @@ with TemporaryDirectory() as data:
             second.locator('#interface').select_option('web')
             second.locator('#settingsForm').get_by_role('button', name='Save', exact=True).click()
             page.wait_for_function("async () => (await (await fetch('/api/state')).json()).settings.interface==='web'")
+            second.locator('#lyrics').fill('Private fixture lyrics that must not appear in reports')
+            with second.expect_response(lambda r:r.url.endswith('/api/generate')) as failed_submission:
+                second.click('#generateMusic')
+            assert failed_submission.value.status == 202
+            second.get_by_role('button', name='Settings', exact=True).click()
+            second.locator('#diagnosticsSection summary').click()
+            expect(second.get_by_role('button', name='View diagnostic report')).to_be_visible()
+            with second.expect_response(lambda r:r.url.endswith('/api/diagnostics')) as preview:
+                second.get_by_role('button', name='View diagnostic report').click()
+            report = preview.value.json()['report']
+            assert 'generation_submit' in report and 'Private fixture lyrics' not in report
+            expect(second.locator('#diagnosticReport')).to_be_visible()
+            expect(second.get_by_role('link', name='Open public GitHub issue')).to_have_attribute('href', 'https://github.com/w0uFF/Freequency/issues/new')
             assert not errors, errors
             b.close()
     finally:

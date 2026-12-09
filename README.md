@@ -6,7 +6,7 @@ Freequency is independent and is not affiliated with Suno. It runs on your compu
 
 ## Install on Windows
 
-Run `Freequency-Setup-<version>-x64.exe`. Choose **Continue in desktop app** or **Continue in browser instead**. Both run on your PC, use the same local setup and music library, and remember your choice. Setup shows expected model downloads and reuses an existing compatible engine when possible. Open **Setup options** only if you want to pick an engine folder or add AI Songwriter. There is no separate Node.js or Python installer to run. After setup, open **Freequency** from Start or pin the running app to the taskbar, not the setup file. Switch interfaces from the tray, or change the default in **Settings → Interface**.
+Run `Freequency-Setup-<version>-x64.exe`. Choose **Continue in desktop app** or **Continue in browser instead**. Both run on your PC and use the same local setup and music library. Tick **Remember my choice** to skip the chooser on later launches. Setup shows expected model downloads and reuses an existing compatible engine when possible. Use the Windows installer to choose where to put the app. In the launcher, **Setup options** lets you choose where to install the larger engine and model files, reuse a compatible engine folder, or add AI Songwriter. Your library is stored separately and is not moved by choosing another install directory. There is no separate Node.js or Python installer to run. After setup, open **Freequency** from Start or pin the running app to the taskbar, not the setup file. Switch interfaces from the tray, or change the default in **Settings → Interface**.
 
 - **Requirements for automatic music setup:** x64 Windows, an NVIDIA GPU with a working CUDA-capable driver, internet, and at least 50 GB of free disk space on the installation drive for a fresh engine. This is a conservative allowance for installed tools, models, and temporary files, not a 50 GB download. Freequency does not install GPU drivers.
 - **Downloads:** ACE-Step and uv from GitHub, the locked Python environment and music models from upstream package/model sources, with FFmpeg installed on demand for extra export formats. AI Songwriter is off for fresh installs; select it if you want Ollama-based lyric and style suggestions. **Cancel setup** stops the launcher’s work without removing existing apps or songs. Already-completed downloads can be reused on retry.
@@ -18,6 +18,10 @@ This is an experimental installer. The Windows build and a real generation on a 
 ## Create and organize music
 
 Enter lyrics and a style, or create an instrumental. Review Songwriter suggestions before applying them. Queue original generations, then organize tracks into collections, favorite them, or export them. If conversion fails, the original WAV remains playable. Cover and Remix creation were removed; existing tracks, lyrics, and history are kept.
+
+## Report a problem
+
+In **Settings → Diagnostics**, preview and copy the local diagnostic report. The launcher and tray can show a short report even if the studio does not open. Reports are bounded and contain only app version, platform, approximate UTC time, fixed error categories, and random IDs for individual attempts. They do not include raw errors, paths, song contents, API keys or persistent user identifiers. Freequency never uploads these reports. Share one privately with the maintainer, or paste it into a public GitHub issue if you choose.
 
 ## Develop
 

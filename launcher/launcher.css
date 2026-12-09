@@ -38,3 +38,5 @@ summary span { color: #c4bfd4; font-weight: 400; font-size: 13px; margin-left: 6
 #skip { margin-top: 12px; }
 .skipNote { margin-top: 5px; }
 .launch .spaceHint { margin-top: 3px; font-size: 13px; }
+#rememberLabel:not([hidden]) { display: flex; align-items: center; gap: 7px; margin-top: 12px; color: #c4bfd4; }
+#rememberChoice { accent-color: #b9a1ff; }

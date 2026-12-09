@@ -1,6 +1,6 @@
 {
   "name": "freequency",
-  "version": "0.2.0-exp.20",
+  "version": "0.2.0-exp.21",
   "description": "Local-first music creation",
   "main": "desktop.cjs",
   "scripts": {
@@ -30,13 +30,16 @@
       "artifactName": "Freequency-Setup-${version}-${arch}.${ext}"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
       "runAfterFinish": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "deleteAppDataOnUninstall": false,
-      "shortcutName": "Freequency"
+      "shortcutName": "Freequency",
+      "allowToChangeInstallationDirectory": true,
+      "selectPerMachineByDefault": false,
+      "allowElevation": false
     }
   }
 }

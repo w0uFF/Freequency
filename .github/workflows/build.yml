@@ -23,7 +23,8 @@ jobs:
         run: |
           $setup = Get-ChildItem -LiteralPath dist -Filter 'Freequency-Setup-*-x64.exe'
           if (@($setup).Count -ne 1) { throw 'Expected one Windows installer.' }
-          $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          $customInstall = Join-Path $env:LOCALAPPDATA 'Freequency CI Install\Freequency'
+          $process = Start-Process -FilePath $setup.FullName -ArgumentList "/S /currentuser /D=$customInstall" -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)" }
           $shortcuts = [Environment]::GetFolderPath('Programs')
           $link = Get-ChildItem -LiteralPath $shortcuts -Filter 'Freequency.lnk' -Recurse | Select-Object -First 1
@@ -35,6 +36,36 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path (Split-Path $target) 'resources/app.asar') -PathType Leaf)) {
             throw 'Installed studio bundle not found.'
           }
+          if ((Split-Path $target) -ne $customInstall) { throw 'Installer did not honor the selected directory.' }
+          $libraryFolder = Join-Path $env:APPDATA 'Freequency'
+          New-Item -ItemType Directory -Force -Path $libraryFolder | Out-Null
+          $sentinel = Join-Path $libraryFolder 'ci-library-sentinel.txt'
+          Set-Content -LiteralPath $sentinel -Value 'preserve-on-reinstall'
+          $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S /currentuser' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Reinstall exit code: $($process.ExitCode)" }
+          $after = (New-Object -ComObject WScript.Shell).CreateShortcut($link.FullName).TargetPath
+          if ($after -ne $target -or !(Test-Path -LiteralPath $after -PathType Leaf)) {
+            throw 'Reinstall did not keep the previous directory and shortcut.'
+          }
+          if ((Get-Content -LiteralPath $sentinel) -ne 'preserve-on-reinstall') { throw 'Reinstall touched user data.' }
+      - name: Attest the tested installer
+        if: inputs.publish-dev-build && github.event_name == 'push' && (github.ref == 'refs/heads/freequency-windows-preview' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-exp.')))
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: dist/Freequency-Setup-*-x64.exe
+      - name: Verify the installer’s provenance
+        if: inputs.publish-dev-build && github.event_name == 'push' && (github.ref == 'refs/heads/freequency-windows-preview' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-exp.')))
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(dist/Freequency-Setup-*-x64.exe)
+          (( ${#installers[@]} == 1 ))
+          gh attestation verify "${installers[0]}" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
       - name: Publish DEV BUILD
         if: inputs.publish-dev-build && github.event_name == 'push' && (github.ref == 'refs/heads/freequency-windows-preview' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-exp.')))
         shell: bash

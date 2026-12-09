@@ -20,12 +20,15 @@
         <button id="retry" type="button" disabled>Continue in desktop app</button>
         <button id="browser" type="button" disabled>Continue in browser instead</button>
       </div>
+      <label id="rememberLabel"><input type="checkbox" id="rememberChoice"> Remember my choice</label>
     </section>
     <details id="configuration">
       <summary>Setup options <span>Downloads, existing engine, AI Songwriter</span></summary>
       <div class="component">
         <label><input type="checkbox" checked disabled> ACE-Step music engine <small>Required</small></label>
         <p id="engineState">Looking for an existing installation…</p>
+        <p id="engineDestination" hidden></p>
+        <button id="destination" type="button" hidden>Choose where to install music tools</button>
         <button id="existing" type="button">Use an existing ACE-Step folder</button>
       </div>
       <div class="component">
@@ -44,6 +47,7 @@
     </section>
     <div id="actions">
       <button id="close" type="button">Cancel setup</button>
+      <button id="diagnostics" type="button">View diagnostic report</button>
     </div>
   </main>
 </body>

@@ -1,21 +1,26 @@
 'use strict';
 
 const get = id => document.getElementById(id);
-let plan, running = false, didInitializeChoice = false, inspectionFailed = false;
+let plan, chooserOnly = false, running = false, didInitializeChoice = false, inspectionFailed = false;
 function controls() {
   get('retry').disabled = running || (!plan && !inspectionFailed);
   get('browser').disabled = running || !plan;
   get('launchChoices').hidden = running;
   get('skip').disabled = running;
   get('existing').disabled = running;
+  get('destination').disabled = running;
+  get('rememberLabel').hidden = running;
   get('songwriter').disabled = running || !plan;
-  get('retry').textContent = running ? 'Setting up…' : inspectionFailed ? 'Retry detection' : 'Continue in desktop app';
+  get('retry').textContent = running ? 'Setting up…' : inspectionFailed ? 'Retry detection' : chooserOnly ? 'Open desktop app' : 'Continue in desktop app';
 }
 function summary() {
   if (!plan) return;
   const writer = plan.songwriterModelGB;
   const include = get('songwriter').checked;
   const amount = plan.engineModelGB + (include ? writer : 0);
+  get('destination').hidden = Boolean(plan.engine);
+  get('engineDestination').hidden = Boolean(plan.engine) || !plan.destination;
+  get('engineDestination').textContent = plan.destination ? 'Install to: '+plan.destination : '';
   get('engineState').textContent = plan.engine ? 'Reuse: ' + plan.engine : 'Install ACE-Step, its Python runtime, and music models.';
   get('songwriterState').textContent = writer
     ? `Local lyric and style suggestions. ${plan.songwriterModel} adds about ${writer} GB of model files.`
@@ -34,6 +39,17 @@ function summary() {
     : 'ACE-Step will not be reinstalled. Optional tools or missing files can still require a download.';
   controls();
 }
+window.freequencySetup.onReady(({ remember }) => {
+  chooserOnly = true;
+  plan = {};
+  get('rememberChoice').checked = remember;
+  get('launchHeading').textContent = 'Open Freequency';
+  get('launchEstimate').hidden = true;
+  get('configuration').hidden = true;
+  get('browser').textContent = 'Open in browser';
+  get('close').textContent = 'Close';
+  controls();
+});
 window.freequencySetup.onPlan(value => {
   plan = value;
   inspectionFailed = false;
@@ -64,11 +80,15 @@ function continueIn(mode) {
   running = true;
   controls();
   get('configuration').hidden = true;
-  window.freequencySetup.start(get('songwriter').checked, mode);
+  window.freequencySetup.start(get('songwriter').checked, mode, get('rememberChoice').checked);
 }
 get('retry').onclick = () => continueIn('desktop');
 get('browser').onclick = () => continueIn('web');
+get('destination').onclick = () => window.freequencySetup.chooseDestination();
 get('existing').onclick = () => window.freequencySetup.chooseExisting();
 get('skip').onclick = () => window.freequencySetup.skip();
 get('close').onclick = () => window.freequencySetup.cancel();
+get('diagnostics').onclick = () => window.freequencySetup.diagnostics();
+window.addEventListener('error', () => window.freequencySetup.rendererError());
+window.addEventListener('unhandledrejection', () => window.freequencySetup.rendererError());
 window.freequencySetup.inspect();

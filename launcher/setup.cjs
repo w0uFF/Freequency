@@ -234,7 +234,7 @@ async function inspectSetup({ store, driveDir, managedRoot, candidates, modelLis
   let models = [];
   try { models = await modelList(); } catch {}
   const hasModel = models.some(entry => entry.name === songwriterModel || entry.model === songwriterModel);
-  return { engine: engine || (managedReady ? managedRoot : null), freeGB,
+  return { engine: engine || (managedReady ? managedRoot : null), destination: managedRoot, freeGB,
     engineModelGB: engine || managedReady ? 0 : 10,
     engineFreeGB: engine || managedReady ? 0 : recommendedFreeBytes / 10 ** 9,
     songwriterModel, songwriterModelGB: hasModel ? 0 : modelGB[songwriterModel], songwriterEnabled };

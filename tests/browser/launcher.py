@@ -15,8 +15,11 @@ with sync_playwright() as playwright:
         window.freequencySetup = {
           onStatus(fn) { window.sendStatus = fn; },
           onPlan(fn) { window.sendPlan = fn; },
+          onReady(fn) { window.sendReady = fn; },
+          diagnostics() {}, rendererError() {},
           inspect() { launcherCalls.push('inspect'); },
-          start(enabled, mode) { launcherCalls.push(['start', enabled, mode]); },
+          start(enabled, mode, remember) { launcherCalls.push(['start', enabled, mode, remember]); },
+          chooseDestination() { launcherCalls.push('destination'); },
           chooseExisting() { launcherCalls.push('existing'); },
           cancel() { launcherCalls.push('cancel'); },
           skip() { launcherCalls.push('skip'); }
@@ -34,6 +37,7 @@ with sync_playwright() as playwright:
     page.evaluate("plan => sendPlan(plan)", plan)
     expect(page.locator("#launchEstimate")).to_contain_text("10 GB")
     expect(page.locator("#launchSpace")).to_contain_text("50 GB")
+    expect(page.locator("#rememberChoice")).not_to_be_checked()
     expect(desktop).to_be_enabled()
     expect(web).to_be_enabled()
     page.locator("#configuration summary").click()
@@ -41,7 +45,12 @@ with sync_playwright() as playwright:
     expect(page.locator("#songwriter")).not_to_be_checked()
     expect(page.locator("#downloads")).to_have_text("About 10 GB of models")
     expect(page.locator("#space")).to_have_text("75.0 GB free")
+    page.get_by_role("button", name="Choose where to install music tools").click()
+    plan["destination"] = "D:/Freequency Music Tools/ace-step-v0.1.8"
+    page.evaluate("plan => sendPlan(plan)", plan)
+    expect(page.locator("#engineDestination")).to_contain_text("D:/Freequency Music Tools")
     page.locator("#songwriter").check()
+    page.locator("#rememberChoice").check()
     expect(page.locator("#downloads")).to_have_text("About 12.5 GB of models")
     page.get_by_role("button", name="Use an existing ACE-Step folder").click()
     plan.update(engine="D:/Existing ACE", engineModelGB=0, engineFreeGB=0, songwriterModelGB=0)
@@ -56,7 +65,14 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("progressbar")).to_be_hidden()
     page.locator("#songwriter").uncheck()
     desktop.click()
-    assert page.evaluate("launcherCalls") == ["inspect", "existing", ["start", True, "web"], "cancel", ["start", False, "desktop"]]
+    assert page.evaluate("launcherCalls") == ["inspect", "destination", "existing", ["start", True, "web", True], "cancel", ["start", False, "desktop", True]]
     page.set_viewport_size({"width": 480, "height": 530})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.reload()
+    page.evaluate("sendReady({remember:false})")
+    expect(page.get_by_role("heading", name="Open Freequency")).to_be_visible()
+    expect(page.locator("#configuration")).to_be_hidden()
+    expect(page.locator("#rememberChoice")).not_to_be_checked()
+    page.get_by_role("button", name="Open in browser", exact=True).click()
+    assert page.evaluate("launcherCalls") == ["inspect", ["start", False, "web", False]]
     browser.close()
