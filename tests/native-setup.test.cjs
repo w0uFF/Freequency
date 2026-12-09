@@ -20,7 +20,7 @@ async function fixture(t) {
 test('installer accepts only fixed flags and its own temporary status path', async t => {
   const f = await fixture(t);
   assert.equal(nativeIntent([], f.temp), null);
-  assert.deepEqual(nativeIntent(f.args, f.temp), { target: f.target, mode: 'web', choice: 'cpu', writer: true });
+  assert.deepEqual(nativeIntent(f.args, f.temp), { target: f.target, tempRoot: f.temp, mode: 'web', choice: 'cpu', writer: true });
   assert.throws(() => nativeIntent(f.args.map(x => x.startsWith('--fq-status') ? '--fq-status=' + path.join(f.temp, 'other', 'freequency-install-status.txt') : x), f.temp), /workspace/);
   assert.throws(() => nativeIntent(f.args.map(x => x === '--fq-backend=cpu' ? '--fq-backend=unknown' : x), f.temp), /Invalid/);
 });
@@ -57,4 +57,16 @@ test('Cancel in the installer cancels provisioning without marking setup complet
   assert.equal(status, 1);
   assert.match(await fs.readFile(f.target, 'utf8'), /^FAILED\r\nMusic tools setup cancelled/);
   await assert.rejects(fs.stat(path.join(f.userData, 'setup-complete-v1')), /ENOENT/);
+});
+
+
+test('a similarly named folder outside the canonical temp parent is rejected', async t => {
+  const f = await fixture(t);
+  const wrongParent = path.join(f.temp, 'wrong');
+  await fs.mkdir(wrongParent);
+  const relocated = path.join(wrongParent, 'ns223b.tmp');
+  await fs.mkdir(relocated);
+  await assert.rejects(provisionNative({ intent: {
+    ...nativeIntent(f.args, f.temp), target: path.join(relocated, 'freequency-install-status.txt'),
+  }, userData:f.userData }), /workspace/);
 });

@@ -18,19 +18,23 @@ function nativeIntent(args, tempRoot) {
       !['desktop', 'web'].includes(mode) || !['auto', 'cuda', 'rocm', 'xpu', 'cpu'].includes(choice) || !['yes', 'no'].includes(writer)) {
     throw Error('Invalid Windows installer setup request.');
   }
-  const rel = path.relative(tempRoot, path.dirname(target));
-  if (!rel || path.isAbsolute(rel) || rel.startsWith('..') || !/^ns[a-z0-9]+\.tmp$/i.test(rel)) {
+  if (!/^ns[a-z0-9]+\.tmp$/i.test(path.basename(path.dirname(target)))) {
     throw Error('Windows installer status folder is outside its temporary workspace.');
   }
-  return { target, mode, choice, writer: writer === 'yes' };
+  return { target, tempRoot, mode, choice, writer: writer === 'yes' };
 }
 
 async function provisionNative({ intent, userData, env = process.env, execPath = process.execPath,
   inspect = inspectSetup, provision = prepare, legacyPath = savedEnginePath }) {
-  const { target, mode, choice, writer } = intent;
-  const dir = path.dirname(target);
-  const canonicalDir = await fs.realpath(dir);
-  if (path.relative(dir, canonicalDir)) throw Error('Windows installer workspace could not be verified.');
+  const { mode, choice, writer } = intent;
+  const requested = path.dirname(intent.target);
+  const info = await fs.lstat(requested);
+  const [dir, canonicalTemp] = await Promise.all([fs.realpath(requested), fs.realpath(intent.tempRoot)]);
+  if (!info.isDirectory() || info.isSymbolicLink() || path.relative(canonicalTemp, path.dirname(dir)) ||
+      !/^ns[a-z0-9]+\.tmp$/i.test(path.basename(dir))) {
+    throw Error('Windows installer workspace could not be verified.');
+  }
+  const target = path.join(dir, statusName);
   const cancel = path.join(dir, 'freequency-cancel.flag');
   const abort = new AbortController();
   const report = async (state, title, detail) => {
