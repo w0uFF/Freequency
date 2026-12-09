@@ -1,0 +1,95 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { prepare, installed, findExisting, managedSetup } = require('../launcher/setup.cjs');
+
+function setup(overrides = {}) {
+  const calls = [];
+  const store = { state: { settings: {} }, save: () => calls.push('save') };
+  const options = { store, managedRoot: '/private', candidates: ['/existing'], platform: 'win32', arch: 'x64',
+    progress: () => {}, find: async () => null,
+    provision: async root => { calls.push(['ace', root]); },
+    dependency: async name => { calls.push(['dependency', name]); },
+    songwriter: async model => { calls.push(['songwriter', model]); },
+    ...overrides };
+  return { calls, options, store };
+}
+
+test('fresh launcher sets up ACE-Step, exports and Songwriter on Windows', async () => {
+  const { calls, options, store } = setup();
+  assert.equal(await prepare(options), '/private');
+  assert.equal(store.state.settings.enginePath, '/private');
+  assert.deepEqual(calls, [['ace', '/private'], 'save', ['dependency', 'ffmpeg'], ['songwriter', 'qwen3:4b']]);
+});
+
+test('launcher reuses an existing engine and respects disabled Songwriter', async () => {
+  const { calls, options, store } = setup({ find: async paths => {
+    assert.deepEqual(paths, ['/selected', '/existing']); return '/selected';
+  } });
+  store.state.settings = { enginePath: '/selected', songwriterEnabled: false };
+  assert.equal(await prepare(options), '/selected');
+  assert.deepEqual(calls, ['save', ['dependency', 'ffmpeg']]);
+});
+
+test('launcher does not commit unfinished engine setup or install other tools after failure', async () => {
+  const { calls, options, store } = setup({ provision: async () => { throw Error('missing driver'); } });
+  store.state.settings.enginePath = '/old';
+  await assert.rejects(prepare(options), /missing driver/);
+  assert.equal(store.state.settings.enginePath, '/old');
+  assert.deepEqual(calls, []);
+});
+
+test('unsupported platforms are rejected before starting an installer', async () => {
+  const { calls, options } = setup({ platform: 'linux' });
+  await assert.rejects(prepare(options), /64-bit Windows/);
+  assert.deepEqual(calls, []);
+});
+
+test('engine discovery skips partial layouts without modifying them', async t => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'fq-layout-'));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const partial = path.join(temp, 'partial'), ready = path.join(temp, 'ready');
+  async function create(root, relative) {
+    const file = path.join(root, relative);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, 'fixture');
+  }
+  await create(partial, 'ACE-Step-1.5-main/pyproject.toml');
+  await create(ready, 'ACE-Step-1.5-main/pyproject.toml');
+  await create(ready, 'ACE-Step-1.5-main/.venv/Scripts/python.exe');
+  await create(ready, 'tools/uv.exe');
+  assert.equal(await installed(partial), false);
+  assert.equal(await findExisting([partial, ready, ready]), ready);
+  assert.deepEqual(await fs.readdir(partial), ['ACE-Step-1.5-main']);
+});
+
+test('interrupted model setup can retry and completed managed setup is reused', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'fq-retry-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const app = path.join(root, 'ACE-Step-1.5-main');
+  await fs.mkdir(path.join(app, '.venv', 'Scripts'), { recursive: true });
+  await fs.mkdir(path.join(root, 'tools'));
+  for (const file of ['tools/uv.exe', 'ACE-Step-1.5-main/pyproject.toml', 'ACE-Step-1.5-main/.venv/Scripts/python.exe']) {
+    await fs.writeFile(path.join(root, file), 'fixture');
+  }
+  let fail = true;
+  const calls = [];
+  const run = async (_exe, args) => {
+    calls.push(args);
+    if (args.includes('acestep-download') && fail) throw Error('offline');
+  };
+  const progress = () => {};
+  await assert.rejects(managedSetup(root, progress, run), /offline/);
+  assert.equal((await fs.readdir(root)).some(name => name.startsWith('ready-')), false);
+  fail = false;
+  await managedSetup(root, progress, run);
+  assert.ok(calls.some(args => args.join(' ') === 'sync --locked --python 3.11'));
+  assert.ok(calls.some(args => args.join(' ') === 'run --no-sync acestep-download --model acestep-v15-turbo'));
+  const count = calls.length;
+  await managedSetup(root, progress, run);
+  assert.equal(calls.length, count);
+});

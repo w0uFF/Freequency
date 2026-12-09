@@ -1,0 +1,176 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { ensure, startOllama } = require('../src/dependencies.cjs');
+const { components } = require('../src/components.cjs');
+
+const revision = 'dce621408bee8c31b4fcf4811682eb9359e1bc94';
+const uvUrl = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip';
+const uvHash = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a';
+const requiredSpace = 50 * 2 ** 30;
+const appDir = root => path.join(root, 'ACE-Step-1.5-main');
+const uvExe = root => path.join(root, 'tools', 'uv.exe');
+const python = root => path.join(appDir(root), '.venv', 'Scripts', 'python.exe');
+
+async function exists(file) {
+  try { return (await fs.stat(file)).isFile(); }
+  catch (error) { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; }
+}
+
+function command(exe, args, { cwd, env, timeout = 120_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    for (const stream of [child.stdout, child.stderr]) {
+      stream.setEncoding('utf8');
+      stream.on('data', chunk => { output = (output + chunk).slice(-4096); });
+    }
+    const timer = setTimeout(() => {
+      if (child.pid && process.platform === 'win32') {
+        spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+      } else child.kill();
+      reject(new Error('This step timed out. Check your connection, then retry.'));
+    }, timeout);
+    child.once('error', error => { clearTimeout(timer); reject(error); });
+    child.once('close', code => {
+      clearTimeout(timer);
+      if (code === 0) resolve(output);
+      else reject(new Error(output.trim() || `${path.basename(exe)} exited with code ${code}.`));
+    });
+  });
+}
+
+async function archive(url, dest, hash, run) {
+  const zip = path.join(dest, 'download.zip');
+  await run('curl.exe', ['--proto', '=https', '--proto-redir', '=https', '--fail', '--location', '--retry', '2',
+    '--max-time', '600', '--silent', '--show-error', '--output', zip, url], { timeout: 620_000 });
+  if (hash && createHash('sha256').update(await fs.readFile(zip)).digest('hex') !== hash) {
+    throw new Error('The downloaded file did not match its published checksum. Nothing from it was installed.');
+  }
+  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Expand-Archive -LiteralPath $env:FQ_SETUP_ZIP -DestinationPath $env:FQ_SETUP_DEST -ErrorAction Stop'],
+    { env: { ...process.env, FQ_SETUP_ZIP: zip, FQ_SETUP_DEST: path.join(dest, 'out') } });
+  return path.join(dest, 'out');
+}
+
+async function managedSetup(root, progress, run = command) {
+  await fs.mkdir(root, { recursive: true });
+  const app = appDir(root);
+  const marker = path.join(root, 'ready-' + revision);
+  if (await exists(marker) && await installed(root)) return;
+  progress('Checking Windows and GPU', 'Checking for an NVIDIA GPU and space for the music models.');
+  try { await run('nvidia-smi.exe', ['--query-gpu=name,driver_version', '--format=csv,noheader']); }
+  catch { throw new Error('Automatic setup needs an NVIDIA GPU with a working driver. You can still open Freequency to manage your library.'); }
+  const disk = await fs.statfs(root, { bigint: true });
+  if (disk.bavail * disk.bsize < BigInt(requiredSpace) && !await exists(path.join(app, 'pyproject.toml'))) {
+    throw new Error('The installation drive needs at least 50 GB free for first-time music setup.');
+  }
+
+  if (!await exists(uvExe(root))) {
+    progress('Preparing the runtime', 'Installing uv to manage the private Python environment.');
+    await fs.mkdir(path.dirname(uvExe(root)), { recursive: true });
+    const temp = await fs.mkdtemp(path.join(root, '.uv-'));
+    try {
+      let systemUv;
+      try {
+        const paths = (await run('where.exe', ['uv.exe'])).trim().split(/\r?\n/);
+        systemUv = paths.find(p => path.isAbsolute(p) && /\\uv\.exe$/i.test(p));
+        if (systemUv) await run(systemUv, ['--version']);
+      } catch { systemUv = undefined; }
+      const unpacked = systemUv ? '' : await archive(uvUrl, temp, uvHash, run);
+      const staged = path.join(temp, 'uv.exe');
+      await fs.copyFile(systemUv || path.join(unpacked, 'uv.exe'), staged);
+      await run(staged, ['--version']);
+      try { await fs.copyFile(staged, uvExe(root), require('node:fs').constants.COPYFILE_EXCL); }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+    } finally { await fs.rm(temp, { recursive: true, force: true }); }
+  }
+  if (!await exists(path.join(app, 'pyproject.toml'))) {
+    progress('Downloading ACE-Step', 'Getting the pinned music engine from GitHub.');
+    const temp = await fs.mkdtemp(path.join(root, '.ace-'));
+    try {
+      const unpacked = await archive(`https://github.com/ACE-Music/ACE-Step-1.5/archive/${revision}.zip`, temp, undefined, run);
+      const source = path.join(unpacked, 'ACE-Step-1.5-' + revision);
+      if (!await exists(path.join(source, 'pyproject.toml')) || !await exists(path.join(source, 'uv.lock'))) {
+        throw new Error('The ACE-Step archive is missing its project or dependency lockfile.');
+      }
+      await fs.rename(source, app);
+    } finally { await fs.rm(temp, { recursive: true, force: true }); }
+  }
+  const env = { ...process.env, UV_PYTHON_INSTALL_DIR: path.join(root, 'python'),
+    UV_CACHE_DIR: path.join(root, 'uv-cache'), HF_HOME: path.join(root, 'hf-cache'),
+    UV_NO_PROGRESS: '1', HF_HUB_DISABLE_IMPLICIT_TOKEN: '1', PYTHONUNBUFFERED: '1' };
+  const options = { cwd: app, env, timeout: 90 * 60_000 };
+  if (!await exists(python(root))) {
+    progress('Installing Python and dependencies', 'This can take a while. Freequency keeps these dependencies separate from system Python.');
+  } else progress('Checking installed dependencies', 'Reusing downloaded packages and completing any interrupted setup.');
+  await run(uvExe(root), ['sync', '--locked', '--python', '3.11'], options);
+  progress('Testing the GPU', 'Checking that the installed music engine can use CUDA.');
+  await run(python(root), ['-c', "import torch; assert torch.cuda.is_available(), 'CUDA unavailable. Update your NVIDIA driver.'; torch.empty(1, device='cuda')"], options);
+  progress('Downloading music models', 'The model files are large. A retry reuses downloads that have already completed.');
+  await run(uvExe(root), ['run', '--no-sync', 'acestep-download', '--model', 'acestep-v15-turbo'], options);
+  await fs.writeFile(marker, '\n', { flag: 'a' });
+}
+
+async function installed(root) {
+  return Boolean(root && await exists(uvExe(root)) && await exists(python(root)) &&
+    await exists(path.join(appDir(root), 'pyproject.toml')));
+}
+
+async function findExisting(candidates, check = installed) {
+  for (const candidate of new Set(candidates.filter(Boolean))) {
+    if (await check(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function ollamaTags() {
+  const response = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(2000), redirect: 'error' });
+  if (!response.ok) throw new Error('The local Songwriter is not reachable.');
+  const result = await response.json();
+  if (!Array.isArray(result.models)) throw new Error('The port is not serving an Ollama API.');
+  return result.models;
+}
+
+async function prepareSongwriter(model, progress) {
+  let models;
+  try { models = await ollamaTags(); } catch {}
+  if (!models) {
+    await startOllama();
+    for (let attempt = 0; attempt < 30 && !models; attempt++) {
+      try { models = await ollamaTags(); } catch { await new Promise(resolve => setTimeout(resolve, 1000)); }
+    }
+  }
+  if (!models) throw new Error('The local Songwriter did not start.');
+  if (models.some(entry => entry.name === model || entry.model === model)) return;
+  progress('Downloading the Songwriter model', 'Preparing local lyrics and style suggestions.');
+  const response = await fetch('http://127.0.0.1:11434/api/pull', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, stream: false }), signal: AbortSignal.timeout(60 * 60_000), redirect: 'error'
+  });
+  if (!response.ok || (await response.json()).status !== 'success') throw new Error('The Songwriter model download did not finish.');
+}
+
+async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch,
+  provision = managedSetup, find = findExisting, dependency = ensure, songwriter = prepareSongwriter }) {
+  progress('Looking for existing components', 'Freequency only installs what is missing.');
+  if (platform !== 'win32' || arch !== 'x64') throw new Error('This automatic installer is for 64-bit Windows on Intel or AMD processors.');
+  const settings = store.state.settings;
+  const external = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
+  if (!external) await provision(managedRoot, progress);
+  settings.enginePath = external || managedRoot;
+  store.save();
+  progress('Checking audio export', 'Looking for FFmpeg and installing it if needed.');
+  await dependency('ffmpeg');
+  const extras = components(settings);
+  if (extras.songwriterEnabled) {
+    progress('Checking Songwriter', 'Looking for a local Ollama installation and model.');
+    await songwriter(extras.songwriterModel, progress);
+  }
+  return settings.enginePath;
+}
+
+module.exports = { prepare, installed, findExisting, managedSetup };

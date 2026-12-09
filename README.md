@@ -1,2 +1,28 @@
 # Freequency
-An open-source, local-first AI music generation platform powered by ACE-Step, designed for creative freedom, intuitive UX, and full user control. Featuring automated setup, desktop and web interfaces, advanced generation tools, and a modular architecture built for human and AI contributions.
+
+Freequency is a local music studio for writing, generating, organizing, and exporting original music. Music generation uses ACE-Step. Songwriter optionally uses Ollama for local lyrics and style suggestions.
+
+## Install on Windows
+
+Run `Freequency-Setup-<version>-x64.exe`. The installer creates a **Freequency** shortcut and opens the setup window. Freequency checks for existing tools, installs missing components, and opens the studio when setup completes. There is no separate Node.js or Python installer to run. After setup, open **Freequency** from Start or pin the running **Freequency** app to the taskbar, not the setup file.
+
+- **Requirements for automatic music setup:** x64 Windows, an NVIDIA GPU with a working CUDA-capable driver, internet, and at least 50 GB free on the installation drive for a fresh engine. Freequency does not install GPU drivers.
+- **Downloads:** ACE-Step and uv from GitHub, the locked Python environment and music models from upstream package/model sources, and FFmpeg via WinGet if missing. Songwriter uses Ollama and its local model when enabled. Setup shows which step is running; Retry reuses completed downloads where possible.
+- **Existing installs:** the launcher looks for the configured ACE-Step folder and common locations. For custom locations, choose **Use an existing ACE-Step folder** in setup or set the engine folder in the studio. Setup does not delete old installations or move generated music. Keep either Freequency’s built-in music API or a compatible external API running, not a second Gradio session for the same engine.
+- **If music setup cannot finish:** retry, choose a compatible existing folder, or open the studio without setup to use the library. You can reopen **Set up or repair music tools** from the tray.
+
+This is an experimental installer. The Windows build and a real generation on a clean GPU-equipped system are separate verification steps. Automatic setup for other GPU vendors and Windows on Arm is not included.
+
+## Create and organize music
+
+Enter lyrics and a style, or create an instrumental. Review Songwriter suggestions before applying them. Queue original generations, then organize tracks into collections, favorite them, or export them. If conversion fails, the original WAV remains playable. Cover and Remix creation were removed; existing tracks, lyrics, and history are kept.
+
+## Develop
+
+```sh
+npm ci
+npm test
+npm start
+```
+
+Open `http://127.0.0.1:7870` for the development studio, or run `npm run desktop` for Electron. On Windows, `npm run package` builds the x64 installer. See [Architecture](ARCHITECTURE.md) and [Changelog](CHANGELOG.md).

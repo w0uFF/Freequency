@@ -1,0 +1,17 @@
+:root { color-scheme: dark; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #efedf7; background: #111116; }
+body { margin: 0; }
+main { padding: clamp(20px, 5vw, 40px); max-width: 640px; margin: auto; }
+header { display: flex; align-items: center; gap: 16px; }
+.mark { display: grid; place-items: center; width: 52px; height: 52px; background: #2f2949; color: #d3bdff; border: 1px solid #665589; border-radius: 14px; font-size: 19px; font-weight: 800; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 25px; letter-spacing: -.025em; }
+header p, .note { color: #b7b2c8; }
+section { margin: 24px 0 16px; padding: 18px; border: 1px solid #37344b; border-radius: 14px; background: #1b1926; }
+h2 { font-size: 17px; }
+#detail { margin-top: 6px; overflow-wrap: anywhere; }
+progress { width: 100%; height: 12px; accent-color: #b9a1ff; margin-top: 14px; }
+#actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; }
+button { font: inherit; color: inherit; cursor: pointer; border: 1px solid #665589; background: #28233a; border-radius: 8px; padding: 7px 12px; }
+#retry { background: #c1a8ff; color: #171121; border-color: #c1a8ff; font-weight: 650; }
+button:focus-visible { outline: 2px solid #e0d0ff; outline-offset: 3px; }
+.note { margin-top: 16px; font-size: 13px; }

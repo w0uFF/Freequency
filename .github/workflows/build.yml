@@ -1,0 +1,56 @@
+name: Windows experimental build
+on:
+  push:
+    branches: [main, experimental, freequency-windows-preview]
+    tags: ['v*-exp.*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - run: npm ci --no-audit --no-fund
+      - run: npm run package
+      - name: Verify installer and persistent shortcut
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem -LiteralPath dist -Filter 'Freequency-Setup-*-x64.exe'
+          if (@($setup).Count -ne 1) { throw 'Expected one Windows installer.' }
+          $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)" }
+          $shortcuts = [Environment]::GetFolderPath('Programs')
+          $link = Get-ChildItem -LiteralPath $shortcuts -Filter 'Freequency.lnk' -Recurse | Select-Object -First 1
+          if (!$link) { throw 'Start menu shortcut not installed.' }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link.FullName).TargetPath
+          if ((Split-Path -Leaf $target) -ne 'Freequency.exe' -or !(Test-Path -LiteralPath $target -PathType Leaf)) {
+            throw 'The shortcut must launch the installed Freequency application, not the installer.'
+          }
+          if (!(Test-Path -LiteralPath (Join-Path (Split-Path $target) 'resources/app.asar') -PathType Leaf)) {
+            throw 'Installed studio bundle not found.'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Freequency-Windows-experimental
+          path: dist/*.exe
+          if-no-files-found: error
+  release-experimental:
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-exp.')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Freequency-Windows-experimental
+          path: release
+      - run: gh release create "$GITHUB_REF_NAME" release/*.exe --repo "$GITHUB_REPOSITORY" --prerelease --title "Freequency $GITHUB_REF_NAME" --notes 'Experimental build. Windows GPU generation validation may be pending.'
+        env:
+          GH_TOKEN: ${{ github.token }}

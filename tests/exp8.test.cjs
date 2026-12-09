@@ -1,0 +1,6 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {Songwriter}=require('../src/songwriter.cjs');
+const {prepareSongwriterEngine}=require('../src/resource-policy.cjs');
+test('engine release is awaited before Ollama inference',async()=>{const calls=[];const writer=new Songwriter({releaseForSongwriter:async()=>{calls.push('release')}},async(url,opt)=>{const body=opt.body&&JSON.parse(opt.body);if(body?.prompt)calls.push('inference');return {ok:true,json:async()=>url.endsWith('/tags')?{models:[{name:'qwen3:4b'}]}:url.endsWith('/ps')?{models:[]}:{response:'{"lyrics":"a","style":"b"}'}}});await writer.run({action:'generate'},{});assert.deepEqual(calls,['release','inference']);});
+test('failed engine release blocks Ollama generation',async()=>{let generated=false;const writer=new Songwriter({releaseForSongwriter:async()=>{throw Error('external engine')}},async(url)=>{if(url.endsWith('/generate'))generated=true;return {ok:true,json:async()=>({models:[{name:'qwen3:4b'}]})}});await assert.rejects(writer.run({action:'generate'},{}),/external engine/);assert.equal(generated,false);});
+test('mock engine without lifecycle hook remains compatible',async()=>{await prepareSongwriterEngine({});});

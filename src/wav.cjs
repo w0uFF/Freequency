@@ -1,0 +1,3 @@
+const fs=require('node:fs');
+function wavDuration(file){const fd=fs.openSync(file,'r');try{const size=fs.fstatSync(fd).size;const h=Buffer.alloc(12);if(fs.readSync(fd,h,0,12,0)!==12||h.toString('ascii',0,4)!=='RIFF'||h.toString('ascii',8,12)!=='WAVE')throw Error('Invalid RIFF WAV');let rate=0,data=0;for(let pos=12;pos+8<=size;){const b=Buffer.alloc(8);fs.readSync(fd,b,0,8,pos);const n=b.readUInt32LE(4),id=b.toString('ascii',0,4);if(pos+8+n>size)throw Error('Truncated WAV chunk');if(id==='fmt '&&n>=16){const fmt=Buffer.alloc(16);fs.readSync(fd,fmt,0,16,pos+8);rate=fmt.readUInt32LE(8)}if(id==='data')data+=n;pos+=8+n+(n%2)}if(!rate||!data)throw Error('Missing WAV format or data');return data/rate}finally{fs.closeSync(fd)}}
+module.exports={wavDuration};

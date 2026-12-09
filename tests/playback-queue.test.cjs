@@ -1,0 +1,3 @@
+const {test}=require('node:test'),a=require('node:assert/strict'),{PlaybackQueue}=require('../web/playback-queue.js');
+test('queue next, append, reorder, duplicates and removal',()=>{const q=new PlaybackQueue();q.add('a');q.add('b',true);q.add('a');a.deepEqual(q.items,['b','a','a']);q.move(0,1);a.equal(q.take(),'a');q.remove(1);a.deepEqual(q.items,['b']);q.clear();a.equal(q.take(),null);a.equal(q.explicit,true)});
+test('collection replacement and unavailable tracks',()=>{const q=new PlaybackQueue();q.replace(['a','b','c']);q.record('a');q.record('b');q.prune(new Set(['a','c']));a.deepEqual(q.items,['a','c']);a.equal(q.previous(),'a');a.equal(q.previous(),null)});

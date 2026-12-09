@@ -1,0 +1,9 @@
+node_modules/
+dist/
+ACE-Step-Local/
+*.log
+.env
+state.json*
+*.wav
+
+.build-tmp/
