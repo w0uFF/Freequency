@@ -239,6 +239,8 @@ test('only the launcher is frameless and compact, clamped to the cursor display 
   const home = run.windows[0];
   assert.equal(home.options.show, false);
   assert.equal(home.options.frame, false);
+  assert.equal(home.options.resizable, false);
+  assert.equal(home.options.maximizable, false);
   assert.equal(home.options.fullscreen, undefined);
   assert.equal(home.visible, true);
   assert.equal(home.maximizeCount, undefined);

@@ -18,7 +18,21 @@ function compare(a, b) {
   return 0;
 }
 
-function selectUpdate(releases, current) {
+function hasOfficialBuild(release, version) {
+  if (!Array.isArray(release.assets)) return false;
+  const setup = `Freequency-Setup-${version}-x64.exe`;
+  const prefix = `Freequency-App-${version}-electron`;
+  const base = `${releasePage}/download/${release.tag_name}/`;
+  return release.assets.some(asset => {
+    const name = asset?.name;
+    if (typeof name !== 'string' || (name !== setup &&
+      !(name.startsWith(prefix) && /^\d{1,5}\.\d{1,5}\.\d{1,5}-x64\.asar$/.test(name.slice(prefix.length))))) return false;
+    return asset.state === 'uploaded' && asset.browser_download_url === base + name &&
+      Number.isSafeInteger(asset.size) && asset.size > 0;
+  });
+}
+
+function selectUpdate(releases, current, electronVersion = process.versions.electron) {
   const installed = parseVersion(current);
   if (!installed || !Array.isArray(releases)) throw Error('Could not read the Freequency release list.');
   const candidates = [];
@@ -32,12 +46,8 @@ function selectUpdate(releases, current) {
     if (!parsed || (parsed[3] !== Infinity) !== release.prerelease) continue;
     // Development installs track DEV BUILDs; stable installs stay on stable.
     if ((installed[3] !== Infinity) !== release.prerelease || compare(parsed, installed) <= 0) continue;
-    const name = 'Freequency-Setup-' + version + '-x64.exe';
-    const download = releasePage + '/download/' + tag + '/' + name;
-    if (!Array.isArray(release.assets) ||
-      !release.assets.some(asset => asset?.name === name && asset.state === 'uploaded' &&
-        asset.browser_download_url === download && Number.isSafeInteger(asset.size) && asset.size > 0)) continue;
-    const candidate = updateCandidate(release, current);
+    const candidate = updateCandidate(release, current, electronVersion);
+    if (!candidate && !hasOfficialBuild(release, version)) continue;
     candidates.push({ version, parsed, date: Date.parse(release.published_at) || 0, candidate,
       release: candidate ? release : null });
   }
@@ -45,17 +55,17 @@ function selectUpdate(releases, current) {
   const latest = candidates[0];
   if (!latest) return null;
   return { version: latest.version, supported: Boolean(latest.candidate), total: latest.candidate?.installer.size ?? null,
-    release: latest.release };
+    release: latest.release, ...(latest.candidate ? {} : { reason: 'no-compatible-app-update' }) };
 }
 
-async function checkUpdates(current, fetcher = fetch) {
+async function checkUpdates(current, fetcher = fetch, electronVersion = process.versions.electron) {
   const response = await fetcher(feed, {
     headers: { Accept: 'application/vnd.github+json' },
     signal: AbortSignal.timeout(6000),
     redirect: 'error',
   });
   if (!response.ok) throw Error('GitHub is not available right now (HTTP ' + response.status + ').');
-  return selectUpdate(await response.json(), current);
+  return selectUpdate(await response.json(), current, electronVersion);
 }
 
 module.exports = { checkUpdates, selectUpdate };

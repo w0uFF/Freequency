@@ -40,3 +40,30 @@ test('query uses the official GitHub feed and does not follow redirects', async 
   assert.equal(result.release, null);
   await assert.rejects(checkUpdates('0.2.0-exp.20', async () => ({ ok: false, status: 403 })), /HTTP 403/);
 });
+
+test('discovery offers only the exact attested app archive and never requests assets', async () => {
+  const version = '0.2.0-exp.20';
+  const electronVersion = '42.3.2';
+  const next = release(version, { target_commitish: 'abcdef123456' + '0'.repeat(28) });
+  const name = `Freequency-App-${version}-electron${electronVersion}-x64.asar`;
+  const addAsset = (assetName, size) => next.assets.push({ name: assetName, state: 'uploaded', size,
+    digest: 'sha256:' + '0'.repeat(64),
+    browser_download_url: `https://github.com/w0uFF/Freequency/releases/download/${next.tag_name}/${assetName}` });
+  addAsset(name, 25_000);
+  addAsset(name + '.provenance.json', 1000);
+  let requests = 0;
+  const found = await checkUpdates('0.2.0-exp.19', async url => {
+    ++requests;
+    assert.ok(url.startsWith('https://api.github.com/'));
+    return { ok: true, json: async () => [next] };
+  }, electronVersion);
+  assert.equal(requests, 1);
+  assert.equal(found.supported, true);
+  assert.equal(found.total, 25_000);
+  const mismatch = selectUpdate([next], '0.2.0-exp.19', '42.3.1');
+  assert.equal(mismatch.supported, false);
+  assert.equal(mismatch.reason, 'no-compatible-app-update');
+  assert.equal(mismatch.release, null);
+  next.assets.pop();
+  assert.equal(selectUpdate([next], '0.2.0-exp.19', electronVersion).supported, false);
+});

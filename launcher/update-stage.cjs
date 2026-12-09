@@ -16,7 +16,8 @@ const releaseBase = 'https://github.com/' + repo + '/releases/download/';
 const releaseHosts = new Set(['release-assets.githubusercontent.com', 'objects.githubusercontent.com']);
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})-exp\.(0|[1-9]\d{0,5})$/;
 
-function updateCandidate(release, installedVersion) {
+function updateCandidate(release, installedVersion, electronVersion = process.versions.electron) {
+  if (typeof electronVersion !== 'string' || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(electronVersion)) return null;
   const match = /^dev-v([\w.-]+)-([a-f0-9]{12})$/.exec(release?.tag_name || '');
   const installed = versionPattern.exec(installedVersion)?.slice(1).map(Number);
   const proposed = match && versionPattern.exec(match[1])?.slice(1).map(Number);
@@ -26,7 +27,7 @@ function updateCandidate(release, installedVersion) {
   const [, version, shortSha] = match;
   const sourceDigest = release.target_commitish;
   if (!/^[a-f0-9]{40}$/.test(sourceDigest || '') || !sourceDigest.startsWith(shortSha)) return null;
-  const name = `Freequency-Setup-${version}-x64.exe`;
+  const name = `Freequency-App-${version}-electron${electronVersion}-x64.asar`;
   if (!Array.isArray(release.assets)) return null;
   const assets = release.assets;
   const bind = (file, max) => {
@@ -39,7 +40,7 @@ function updateCandidate(release, installedVersion) {
   const installer = bind(name, 512 * 1024 * 1024);
   const bundle = bind(name + '.provenance.json', 1024 * 1024);
   if (!installer || !bundle) return null;
-  return { version, sourceDigest, sourceRef: previewRef, installer, bundle };
+  return { kind: 'app', version, sourceDigest, sourceRef: previewRef, installer, bundle };
 }
 
 async function download(asset, dest, fetcher, signal, onProgress) {
@@ -90,10 +91,10 @@ async function download(asset, dest, fetcher, signal, onProgress) {
   throw Error('Too many update redirects.');
 }
 
-async function stageUpdate({ release, installedVersion, tempRoot, verify, fetcher = fetch, signal, onProgress }) {
-  const candidate = updateCandidate(release, installedVersion);
+async function stageUpdate({ release, installedVersion, electronVersion, tempRoot, verify, fetcher = fetch, signal, onProgress }) {
+  const candidate = updateCandidate(release, installedVersion, electronVersion);
   if (!candidate) throw Error('This release cannot be installed automatically.');
-  if (typeof verify !== 'function') throw Error('A trusted installer verifier is required.');
+  if (typeof verify !== 'function') throw Error('A trusted update verifier is required.');
   const deadline = AbortSignal.timeout(15 * 60_000);
   signal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   signal.throwIfAborted();
@@ -107,7 +108,7 @@ async function stageUpdate({ release, installedVersion, tempRoot, verify, fetche
     onProgress?.({ phase: 'verifying', bytes: candidate.installer.size, total: candidate.installer.size, rate: 0 });
     if (!await verify({ installer, bundle, sourceDigest: candidate.sourceDigest, sourceRef: candidate.sourceRef, sha256: candidate.installer.sha256, signal })) throw Error('Update provenance could not be verified.');
     signal.throwIfAborted();
-    return { version: candidate.version, installer, sha256: candidate.installer.sha256, folder: work };
+    return { kind: 'app', version: candidate.version, installer, sha256: candidate.installer.sha256, folder: work };
   } catch (error) {
     await fs.rm(work, { recursive: true, force: true });
     throw error;

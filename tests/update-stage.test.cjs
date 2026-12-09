@@ -11,8 +11,9 @@ const { createProvenanceVerifier, stageUpdate, updateCandidate } = require('../l
 const version = '0.2.0-exp.23';
 const previous = '0.2.0-exp.22';
 const commit = '0123456789ab' + '0'.repeat(28);
-const name = `Freequency-Setup-${version}-x64.exe`;
-const bytes = Buffer.from('fake setup');
+const electronVersion = '42.3.2';
+const name = `Freequency-App-${version}-electron${electronVersion}-x64.asar`;
+const bytes = Buffer.from('fake app archive');
 const provenance = Buffer.from('fake bundle');
 const tag = 'dev-v' + version + '-' + commit.slice(0, 12);
 const asset = (filename, body) => ({
@@ -30,21 +31,30 @@ const fixture = async t => {
 };
 
 test('eligible updates are newer, have fixed assets and source commit, and stay on the preview channel', () => {
-  assert.ok(updateCandidate(release(), previous));
-  assert.equal(updateCandidate(release(), version), null);
-  assert.equal(updateCandidate(release(), '0.2.0'), null);
-  assert.equal(updateCandidate({ ...release(), target_commitish: 'main' }, previous), null);
-  assert.equal(updateCandidate({ ...release(), draft: true }, previous), null);
+  assert.ok(updateCandidate(release(), previous, electronVersion));
+  assert.equal(updateCandidate(release(), version, electronVersion), null);
+  assert.equal(updateCandidate(release(), '0.2.0', electronVersion), null);
+  assert.equal(updateCandidate({ ...release(), target_commitish: 'main' }, previous, electronVersion), null);
+  assert.equal(updateCandidate({ ...release(), draft: true }, previous, electronVersion), null);
   const missing = release(); missing.assets.pop();
-  assert.equal(updateCandidate(missing, previous), null);
+  assert.equal(updateCandidate(missing, previous, electronVersion), null);
 });
 
-test('stages and verifies bytes but does not execute the installer', async t => {
+test('requires a payload for the exact Electron version and never falls back to Setup.exe', async () => {
+  assert.equal(updateCandidate(release(), previous, '42.3.1'), null);
+  const setup = `Freequency-Setup-${version}-x64.exe`;
+  const setupOnly = { ...release(), assets: [asset(setup, bytes), asset(setup + '.provenance.json', provenance)] };
+  assert.equal(updateCandidate(setupOnly, previous, electronVersion), null);
+  await assert.rejects(stageUpdate({ release: setupOnly, installedVersion: previous, electronVersion,
+    fetcher: async () => assert.fail('Setup.exe must never be fetched') }));
+});
+
+test('stages and verifies bytes but does not execute the archive', async t => {
   const tempRoot = await fixture(t);
   const fetcher = async url => new Response(url.endsWith('.json') ? provenance : bytes);
   let called = 0;
   const progress = [];
-  const r = await stageUpdate({ tempRoot, release: release(), installedVersion: previous, fetcher, onProgress: item => progress.push(item), async verify(details) {
+  const r = await stageUpdate({ tempRoot, release: release(), installedVersion: previous, electronVersion, fetcher, onProgress: item => progress.push(item), async verify(details) {
     ++called;
     assert.equal(details.sourceDigest, commit);
     assert.deepEqual(await fs.readFile(details.installer), bytes);
@@ -52,6 +62,8 @@ test('stages and verifies bytes but does not execute the installer', async t => 
   }});
   assert.equal(called, 1);
   assert.equal(r.version, version);
+  assert.equal(r.kind, 'app');
+  assert.equal(path.basename(r.installer), name);
   assert.deepEqual(progress[0], { phase: 'downloading', bytes: 0, total: bytes.length, rate: 0 });
   assert.equal(progress[1].bytes, bytes.length);
   assert.ok(progress[1].rate >= 0);
@@ -60,7 +72,7 @@ test('stages and verifies bytes but does not execute the installer', async t => 
 
 test('rejects hostile redirects, changed bytes, and unverifiable provenance, removing partial staging', async t => {
   const tempRoot = await fixture(t);
-  const args = { tempRoot, release: release(), installedVersion: previous };
+  const args = { tempRoot, release: release(), installedVersion: previous, electronVersion };
   await assert.rejects(stageUpdate({ ...args, verify: async () => true,
     fetcher: async () => Response.redirect('https://unrelated.invalid/download.exe') }), /host/);
   await assert.rejects(stageUpdate({ ...args, verify: async () => true,
@@ -70,7 +82,7 @@ test('rejects hostile redirects, changed bytes, and unverifiable provenance, rem
   assert.deepEqual(await fs.readdir(tempRoot), []);
 });
 
-test('verification is bound to the workflow, source and signed installer filename', async t => {
+test('verification is bound to the workflow, source and signed archive filename', async t => {
   const tempRoot = await fixture(t);
   let subject = 'wrong.exe';
   const sha256 = 'a'.repeat(64);

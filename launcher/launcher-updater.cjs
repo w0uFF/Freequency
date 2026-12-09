@@ -16,7 +16,7 @@ function updaterVerifier(resourcesPath) {
 }
 
 function createLauncherUpdater({ currentVersion, tempRoot, installedApp, verify, announce, tryBegin, end, releaseEngine, quit,
-  check = checkUpdates, stage = stageUpdate, handoff = launchHandoff }) {
+  electronVersion = process.versions.electron, check = checkUpdates, stage = stageUpdate, handoff = launchHandoff }) {
   let phase = 'idle', match, work, cancel, checkPromise;
   let latest = { phase };
   function signal(next, changes = {}) {
@@ -32,9 +32,9 @@ function createLauncherUpdater({ currentVersion, tempRoot, installedApp, verify,
       match = null;
       signal('checking');
       try {
-        match = await Promise.resolve().then(() => check(currentVersion));
+        match = await Promise.resolve().then(() => check(currentVersion, undefined, electronVersion));
         if (!match) signal('current');
-        else if (!match.supported || !verify) signal('unavailable');
+        else if (!match.supported || !verify) signal('unavailable', { reason: match.reason || 'missing-verifier' });
         else signal('available');
       } catch {
         signal('check-error');
@@ -49,7 +49,7 @@ function createLauncherUpdater({ currentVersion, tempRoot, installedApp, verify,
     cancel = new AbortController();
     signal('downloading', { bytes: 0, rate: 0 });
     try {
-      work = await stage({ release: match.release, installedVersion: currentVersion, tempRoot, verify, signal: cancel.signal,
+      work = await stage({ release: match.release, installedVersion: currentVersion, electronVersion, tempRoot, verify, signal: cancel.signal,
         onProgress: ({ phase: next, bytes, total, rate }) => signal(next, { bytes, total, rate }) });
     } catch {
       signal(cancel.signal.aborted ? 'available' : 'download-error');

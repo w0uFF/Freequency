@@ -11,7 +11,7 @@ const { launchHandoff } = require('../launcher/update-handoff.cjs');
   const folder = await fs.mkdtemp(path.join(process.env.RUNNER_TEMP, 'fq-helper-probe-'));
   const parent = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { windowsHide: true });
   const done = once(parent, 'exit');
-  const installer = path.join(folder, 'Freequency-Setup-0.2.0-exp.26-x64.exe');
+  const installer = path.join(folder, 'Freequency-App-0.2.0-exp.26-electron35.7.5-x64.asar');
   const phases = path.join(folder, 'handoff-phases.txt');
   try {
     await once(parent, 'spawn');
@@ -29,7 +29,7 @@ const { launchHandoff } = require('../launcher/update-handoff.cjs');
       await new Promise(resolve => setTimeout(resolve, 75));
     }
     assert.match(trace, /parent-found[\s\S]*parent-exited[\s\S]*failed:/);
-    assert.ok(!trace.includes('installer-verified'), 'The probe must not allow the placeholder file to execute.');
+    assert.ok(!trace.includes('archive-verified'), 'The probe must not allow the placeholder file to be installed.');
   } finally {
     parent.kill();
     await done.catch(() => {});

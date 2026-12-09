@@ -189,7 +189,9 @@ function renderUpdate(state) {
     idle: 'No update check has run yet.',
     checking: 'Checking for updates…',
     current: 'Freequency is up to date.',
-    unavailable: 'Freequency ' + version + ' is available, but this build cannot verify it for in-app installation.',
+    unavailable: state.reason === 'no-compatible-app-update'
+      ? 'Freequency ' + version + ' needs a newer runtime or has no compatible in-app update. Nothing was downloaded.'
+      : 'Freequency ' + version + ' is available, but this build cannot verify it for in-app installation.',
     available: 'Freequency ' + version + ' · ' + updateSize(total) + '. Download and install it here? Freequency restarts when ready.',
     downloading: 'Downloading release ' + version + '…',
     verifying: 'Verifying the installer’s digital provenance…',

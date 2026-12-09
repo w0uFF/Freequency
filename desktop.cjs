@@ -4,7 +4,7 @@ const { app, BrowserWindow, Tray, Menu, shell, nativeImage, dialog, ipcMain, cli
 const { spawn } = require('node:child_process');
 const { performance } = require('node:perf_hooks');
 const { cleanupOwnedFiles, inspectInstallFolder } = require('./launcher/uninstall-cleanup.cjs');
-const { existsSync } = require('node:fs');
+const { existsSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createDiagnostics } = require('./src/diagnostics.cjs');
@@ -122,7 +122,7 @@ function showLauncher() {
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     const width = Math.min(area.width, Math.max(540, Math.min(820, Math.round(area.width * .42))));
     const height = Math.min(area.height, Math.max(340, Math.round(width * .6)));
-    const window = new BrowserWindow({ title: 'Freequency Launcher', frame: false, show: false, width, height,
+    const window = new BrowserWindow({ title: 'Freequency Launcher', frame: false, resizable: false, maximizable: false, show: false, width, height,
       x: area.x + Math.floor((area.width - width) / 2),
       y: area.y + Math.floor((area.height - height) / 2),
       minWidth: Math.min(400, width), minHeight: Math.min(340, height),
@@ -559,6 +559,15 @@ else {
     else if (host.store.state.settings.rememberInterface === true || process.argv?.includes('--freequency-open-after-setup') ||
       !app.isPackaged || process.platform !== 'win32') showStudio();
     else { showLauncher(); checkAtStartup(); }
+    const updateReady = process.env.FQ_APP_READY;
+    const updateNonce = process.env.FQ_APP_READY_NONCE;
+    delete process.env.FQ_APP_READY;
+    delete process.env.FQ_APP_READY_NONCE;
+    if (updateReady && updateNonce && /^[a-f0-9-]{36}$/.test(updateNonce) &&
+      path.basename(updateReady) === 'launch-ready' && /^fq-update-[a-zA-Z0-9]+$/.test(path.basename(path.dirname(updateReady))) &&
+      path.resolve(updateReady).startsWith(path.resolve(app.getPath('temp'), 'Freequency-Updates') + path.sep)) {
+      writeFileSync(updateReady, updateNonce, { flag: 'wx' });
+    }
   }).catch(error => { diagnostics?.add('app_start', error); dialog.showErrorBox('Freequency could not start', error.message); app.quit(); });
   app.on('before-quit', event => {
     if (preparing || choosing) { event.preventDefault(); if (preparing) cancelSetup(true); return; }

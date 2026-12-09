@@ -40,6 +40,15 @@ jobs:
           & $csc /nologo /target:winexe /platform:x64 /r:System.Windows.Forms.dll "/out:$binary" $source
           if ($LASTEXITCODE -ne 0) { throw 'Windows update helper compilation failed.' }
       - run: npm run package
+      - name: Prepare the launcher and studio update archive
+        shell: pwsh
+        run: |
+          $pkg = Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json
+          $electron = $pkg.devDependencies.electron
+          if ($electron -notmatch '^\d+\.\d+\.\d+$') { throw 'Pin the exact Electron version for app-only updates.' }
+          if (Test-Path -LiteralPath 'dist/win-unpacked/resources/app.asar.unpacked') { throw 'App-only updates cannot include unpacked runtime files.' }
+          $asset = 'Freequency-App-{0}-electron{1}-x64.asar' -f $pkg.version, $electron
+          Copy-Item -LiteralPath 'dist/win-unpacked/resources/app.asar' -Destination (Join-Path 'dist' $asset)
       - name: Probe Windows update helper startup independently of Setup
         if: github.ref == 'refs/heads/freequency-update-ci'
         continue-on-error: true
@@ -119,11 +128,12 @@ jobs:
         timeout-minutes: 4
         run: |
           $older = Get-ChildItem -LiteralPath dist-update-base -Filter 'Freequency-Setup-*-x64.exe'
-          $setup = Get-ChildItem -LiteralPath dist -Filter 'Freequency-Setup-*-x64.exe'
+          $payload = Get-ChildItem -LiteralPath dist -Filter 'Freequency-App-*-x64.asar'
+          if (@($payload).Count -ne 1) { throw 'Expected one app-only update archive.' }
           $target = Join-Path $env:LOCALAPPDATA 'Freequency CI Install\Freequency\Freequency.exe'
           $process = Start-Process -FilePath $older.FullName -ArgumentList '/S /currentuser' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw 'Could not install the earlier-version fixture.' }
-          node tests/windows-update-handoff.cjs $older.FullName $setup.FullName $target
+          node tests/windows-update-handoff.cjs $older.FullName $payload.FullName $target
           if ($LASTEXITCODE -ne 0) { throw 'Native app update handoff failed.' }
       - name: Verify installed Windows uninstaller preserves music and installer
         shell: pwsh
@@ -152,7 +162,9 @@ jobs:
         if: inputs.publish-dev-build && github.event_name == 'push' && (github.ref == 'refs/heads/freequency-windows-preview' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-exp.')))
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
-          subject-path: dist/Freequency-Setup-*-x64.exe
+          subject-path: |
+            dist/Freequency-Setup-*-x64.exe
+            dist/Freequency-App-*-x64.asar
       - name: Verify the installer’s provenance
         if: inputs.publish-dev-build && github.event_name == 'push' && (github.ref == 'refs/heads/freequency-windows-preview' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-exp.')))
         shell: bash
@@ -181,10 +193,13 @@ jobs:
             exit 1
           fi
           installer=${installers[0]}
-          provenance="$installer.provenance.json"
+          payloads=(dist/Freequency-App-*-x64.asar)
+          (( ${#payloads[@]} == 1 ))
+          payload=${payloads[0]}
+          provenance="$payload.provenance.json"
           cp "$FQ_PROVENANCE_BUNDLE" "$provenance"
           env -u GH_TOKEN -u GITHUB_TOKEN GH_PROMPT_DISABLED=1 \
-            ./build/update-verifier/gh.exe attestation verify "$installer" --bundle "$provenance" \
+            ./build/update-verifier/gh.exe attestation verify "$payload" --bundle "$provenance" \
             --custom-trusted-root build/update-verifier/trusted-root.jsonl --hostname github.com \
             --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
             --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
@@ -202,7 +217,7 @@ jobs:
             echo "The installer is already published for $tag."
             exit 0
           fi
-          gh release create "$tag" "$installer" "$provenance" --repo "$GITHUB_REPOSITORY" \
+          gh release create "$tag" "$installer" "$payload" "$provenance" --repo "$GITHUB_REPOSITORY" \
             "${target_args[@]}" --prerelease --latest=false \
             --title "Freequency $version | DEV BUILD" \
             --notes 'Windows x64 development build. Download the .exe below. The installer and Start menu shortcut passed CI; real GPU generation and existing local setups are not covered by that check.'
