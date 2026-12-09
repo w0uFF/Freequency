@@ -173,8 +173,8 @@ test('installed users can launch from the standalone launcher and bypass it only
   assert.equal(run.windows.length, 1);
   const window = run.windows[0];
   assert.match(window.file, /launcher[/\\]home.html$/);
-  assert.equal(window.options.width, 660);
-  assert.equal(window.options.height, 398);
+  assert.ok(window.options.width >= 540 && window.options.width <= 820);
+  assert.equal(window.options.height, Math.round(window.options.width * .6));
   assert.equal(run.settings('save', window, 'web', false, null, true), true);
   await idle();
   assert.equal(run.setups(), 0);
@@ -236,11 +236,11 @@ test('only the launcher is frameless and compact, clamped to the cursor display 
   assert.equal(home.visible, true);
   assert.equal(home.maximizeCount, undefined);
   assert.equal(home.options.width, 380);
-  assert.equal(home.options.height, 360);
+  assert.equal(home.options.height, 340);
   assert.equal(home.options.minWidth, 380);
   assert.equal(home.options.minHeight, 340);
   assert.equal(home.options.x, -380);
-  assert.equal(home.options.y, 30);
+  assert.equal(home.options.y, 40);
 
   home.maximized = false;
   home.minimized = true;
@@ -259,6 +259,17 @@ test('only the launcher is frameless and compact, clamped to the cursor display 
 
   run.launchTools(home, 'songwriter');
   assert.equal(run.windows[2].options.frame, undefined);
+});
+
+test('launcher scales within the usable DPI-adjusted work area', async () => {
+  const laptop = await launcher({ configured: true, rememberInterface: false,
+    workArea: { x: 0, y: 0, width: 1024, height: 728 } });
+  const wide = await launcher({ configured: true, rememberInterface: false,
+    workArea: { x: 0, y: 0, width: 3840, height: 2120 } });
+  assert.equal(laptop.windows[0].options.width, 540);
+  assert.equal(laptop.windows[0].options.height, 340);
+  assert.equal(wide.windows[0].options.width, 820);
+  assert.equal(wide.windows[0].options.height, 492);
 });
 
 test('launcher installs optional tools without opening a new studio or changing the remembered choice', async () => {

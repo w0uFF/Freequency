@@ -109,3 +109,14 @@ main { width: min(100%, 880px); max-width: none; padding: 12px clamp(14px, 4.25v
 @media (max-width: 440px) {
   .record-art { display: none; }
 }
+
+@media (max-height: 370px) {
+  main { padding-block: 9px; }
+  .launch { min-height: 0; padding-block: 12px; }
+  .launch h2 { font-size: clamp(29px, 6vw, 40px); }
+  .launch p.intro { margin-top: 9px; }
+  .launchChoices:not([hidden]) { margin-top: 10px; }
+  .launchChoices button { min-height: 36px; }
+  .launch .choice { margin-top: 5px; }
+  .record-art { width: min(45%, 255px); }
+}

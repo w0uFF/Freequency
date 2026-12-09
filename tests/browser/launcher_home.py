@@ -29,6 +29,17 @@ with sync_playwright() as playwright:
     """)
     page.goto((root / "launcher" / "home.html").as_uri())
     expect(page.get_by_role("heading", name="Freequency Launcher")).to_be_visible()
+    for width, height in ((400, 340), (540, 340), (660, 398), (820, 492)):
+        page.set_viewport_size({"width": width, "height": height})
+        before = page.evaluate("document.documentElement.scrollHeight")
+        assert before <= height, (width, height, before)
+        page.get_by_role("checkbox", name="Remember my choice").check()
+        expect(page.locator("#save-feedback")).to_have_text("Preferences saved.")
+        assert page.evaluate("document.documentElement.scrollHeight") == before
+        page.get_by_role("checkbox", name="Remember my choice").uncheck()
+        expect(page.locator("#save-feedback")).to_have_text("Preferences saved.")
+        assert page.evaluate("document.documentElement.scrollHeight") == before
+    page.evaluate("launcherCalls.length=0")
     page.get_by_role("checkbox", name="Remember my choice").check()
     page.get_by_role("button", name="Open in browser").click()
     expect(page.get_by_text("Music tools", exact=True)).to_be_hidden()

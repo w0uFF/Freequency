@@ -1,3 +1,8 @@
+# Freequency v0.2.0-exp.25
+
+- Scale the compact launcher to the active display's usable area without maximizing.
+- Saving your launch preference no longer adds a scrollbar or moves the layout.
+
 # Freequency v0.2.0-exp.24
 
 - Open the launcher in a compact, frameless window with Desktop and Browser choices on the home screen.

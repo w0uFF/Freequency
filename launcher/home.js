@@ -8,6 +8,7 @@ const remember = get('remember');
 const updates = get('updates');
 const autoCheck = get('check-updates');
 const status = get('status');
+const saveFeedback = get('save-feedback');
 let startup, saving = false;
 
 get('close').addEventListener('click', () => api.close());
@@ -24,11 +25,13 @@ form.addEventListener('submit', event => {
 async function store(mode, launch) {
   if (saving || !startup) return;
   saving = true;
+  saveFeedback.textContent = '';
   controls.forEach(control => { control.disabled = true; });
   try {
     if (!await api.save(mode, remember.checked, updates.hidden ? null : autoCheck.checked, launch)) throw Error('Rejected');
     startup = mode;
-    status.textContent = launch ? '' : 'Preferences saved.';
+    status.textContent = '';
+    if (!launch) saveFeedback.textContent = 'Preferences saved.';
   } catch {
     await load();
     status.textContent = 'Could not save your preferences. Try again after setup finishes.';

@@ -126,8 +126,8 @@ function secure(window, canNavigate, allowIssueLink = false) {
 function showLauncher() {
   if (!launcherWindow) {
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    const width = Math.min(660, area.width);
-    const height = Math.min(398, area.height);
+    const width = Math.min(area.width, Math.max(540, Math.min(820, Math.round(area.width * .42))));
+    const height = Math.min(area.height, Math.max(340, Math.round(width * .6)));
     const window = new BrowserWindow({ title: 'Freequency Launcher', frame: false, show: false, width, height,
       x: area.x + Math.floor((area.width - width) / 2),
       y: area.y + Math.floor((area.height - height) / 2),
