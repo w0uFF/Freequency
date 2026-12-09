@@ -21,6 +21,23 @@ with sync_playwright() as p:
     page.evaluate('state=>{window.fetch=async()=>({ok:true,json:async()=>state});Object.defineProperty(window,"localStorage",{value:{getItem:()=>null,setItem:()=>{}}})}',state)
     for name in ['playback-queue.js','app.js','appearance.js']:page.add_script_tag(content=(web/name).read_text())
     page.wait_for_timeout(150)
+    volume = page.get_by_role('slider', name='Volume', exact=True)
+    assert volume.is_visible()
+    volume.fill('0.37')
+    assert page.locator('#playerVolumeValue').inner_text() == '37%'
+    assert page.locator('#player').evaluate('(p) => p.volume') == .37
+    page.get_by_role('button', name='Mute', exact=True).click()
+    assert page.locator('#playerVolumeValue').inner_text() == '0%'
+    assert page.get_by_role('button', name='Unmute', exact=True).get_attribute('aria-pressed') == 'true'
+    page.get_by_role('button', name='Unmute', exact=True).click()
+    assert page.locator('#playerVolumeValue').inner_text() == '37%'
+    volume.focus()
+    volume.press('ArrowRight')
+    assert page.locator('#playerVolumeValue').inner_text() == '38%'
+    for width in (320, 390, 740, 741, 1440):
+        page.set_viewport_size({'width': width, 'height': 900})
+        box = volume.bounding_box()
+        assert box and box['x'] >= 0 and box['x'] + box['width'] <= width and box['width'] >= 40, (width, box)
     assert page.locator('#simplePanel').is_visible()
     assert not page.locator('#inspector').is_visible()
     page.get_by_role('button',name='View details for Midnight Echoes').click();assert page.locator('#inspector').is_visible();page.click('#closeInspector');assert not page.locator('#inspector').is_visible()
