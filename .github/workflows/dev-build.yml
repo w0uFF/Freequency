@@ -1,0 +1,12 @@
+name: Publish Windows DEV BUILD
+on:
+  push:
+    branches: [freequency-windows-preview]
+    tags: ['v*-exp.*']
+permissions:
+  contents: write
+jobs:
+  windows-dev-build:
+    uses: ./.github/workflows/build.yml
+    with:
+      publish-dev-build: true

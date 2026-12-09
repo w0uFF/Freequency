@@ -1,0 +1,11 @@
+name: Windows CI
+on:
+  push:
+    branches: [main, experimental]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-ci:
+    uses: ./.github/workflows/build.yml
