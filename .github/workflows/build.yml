@@ -35,7 +35,9 @@ jobs:
         shell: pwsh
         run: |
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /target:winexe /platform:x64 /r:System.Windows.Forms.dll /out:build/update-verifier/Freequency.Update.exe build/update-helper.cs
+          $source = (Resolve-Path -LiteralPath 'build\update-helper.cs').Path
+          $binary = Join-Path $PWD.Path 'build\update-verifier\Freequency.Update.exe'
+          & $csc /nologo /target:winexe /platform:x64 /r:System.Windows.Forms.dll "/out:$binary" $source
           if ($LASTEXITCODE -ne 0) { throw 'Windows update helper compilation failed.' }
       - run: npm run package
       - name: Probe Windows update helper startup independently of Setup
