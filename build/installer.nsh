@@ -58,7 +58,7 @@ Function FqIntro
     Abort
 
   InitPluginsDir
-  File /oname=$PLUGINSDIR\freequency-hardware.ps1 "${BUILD_RESOURCES_DIR}/native-hardware.ps1"
+  File /oname=$PLUGINSDIR\freequency-hardware.ps1 "${BUILD_RESOURCES_DIR}\native-hardware.ps1"
   nsExec::ExecToStack /TIMEOUT=12000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\freequency-hardware.ps1"'
   Pop $0
   Pop $1
