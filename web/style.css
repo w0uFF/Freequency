@@ -10,3 +10,6 @@
 
 /* Closed dialogs never take a slot in the studio grid. */
 dialog:not([open]) { display: none !important; }
+
+#writerProgress { width: 100%; accent-color: var(--accent, #b9a1ff); }
+#writerProgress[hidden] { display: none; }

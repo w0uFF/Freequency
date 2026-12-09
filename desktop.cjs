@@ -563,10 +563,16 @@ else {
     const updateNonce = process.env.FQ_APP_READY_NONCE;
     delete process.env.FQ_APP_READY;
     delete process.env.FQ_APP_READY_NONCE;
-    if (updateReady && updateNonce && /^[a-f0-9-]{36}$/.test(updateNonce) &&
-      path.basename(updateReady) === 'launch-ready' && /^fq-update-[a-zA-Z0-9]+$/.test(path.basename(path.dirname(updateReady))) &&
-      path.resolve(updateReady).startsWith(path.resolve(app.getPath('temp'), 'Freequency-Updates') + path.sep)) {
-      writeFileSync(updateReady, updateNonce, { flag: 'wx' });
+    if (updateReady && /^[a-f0-9-]{36}$/.test(updateNonce || '') &&
+      path.basename(updateReady) === 'launch-ready' && /^fq-update-[a-zA-Z0-9]+$/.test(path.basename(path.dirname(updateReady)))) {
+      try {
+        const { realpathSync } = require('node:fs');
+        const proposed = realpathSync.native(path.dirname(updateReady));
+        const root = realpathSync.native(path.join(app.getPath('temp'), 'Freequency-Updates'));
+        if (path.dirname(proposed).toLowerCase() === root.toLowerCase()) {
+          writeFileSync(path.join(proposed, 'launch-ready'), updateNonce, { flag: 'wx' });
+        }
+      } catch (error) { diagnostics?.add('update_check', error); }
     }
   }).catch(error => { diagnostics?.add('app_start', error); dialog.showErrorBox('Freequency could not start', error.message); app.quit(); });
   app.on('before-quit', event => {
