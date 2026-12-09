@@ -43,6 +43,7 @@ Var FqRunning
   !insertmacro MUI_PAGE_FINISH
 !macroend
 
+!macro customHeader
 Function FqIntro
   ${If} ${isUpdated}
   ${OrIf} $installMode != "CurrentUser"
@@ -286,5 +287,7 @@ Function FqStartApp
   ${EndIf}
   ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
 FunctionEnd
+
+!macroend
 
 !endif
