@@ -24,7 +24,8 @@ jobs:
           $setup = Get-ChildItem -LiteralPath dist -Filter 'Freequency-Setup-*-x64.exe'
           if (@($setup).Count -ne 1) { throw 'Expected one Windows installer.' }
           $customInstall = Join-Path $env:LOCALAPPDATA 'Freequency CI Install\Freequency'
-          $process = Start-Process -FilePath $setup.FullName -ArgumentList "/S /currentuser /D=$customInstall" -Wait -PassThru
+          $installArguments = '/S /currentuser --freequency-install-dir="{0}"' -f $customInstall
+          $process = Start-Process -FilePath $setup.FullName -ArgumentList $installArguments -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)" }
           $shortcuts = [Environment]::GetFolderPath('Programs')
           $link = Get-ChildItem -LiteralPath $shortcuts -Filter 'Freequency.lnk' -Recurse | Select-Object -First 1
@@ -36,7 +37,9 @@ jobs:
           if (!(Test-Path -LiteralPath (Join-Path (Split-Path $target) 'resources/app.asar') -PathType Leaf)) {
             throw 'Installed studio bundle not found.'
           }
-          if ((Split-Path $target) -ne $customInstall) { throw 'Installer did not honor the selected directory.' }
+          if ((Split-Path $target) -ne $customInstall) {
+            throw "Installer path mismatch. Expected: $customInstall; actual: $(Split-Path $target)"
+          }
           $libraryFolder = Join-Path $env:APPDATA 'Freequency'
           New-Item -ItemType Directory -Force -Path $libraryFolder | Out-Null
           $sentinel = Join-Path $libraryFolder 'ci-library-sentinel.txt'

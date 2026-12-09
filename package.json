@@ -39,7 +39,8 @@
       "shortcutName": "Freequency",
       "allowToChangeInstallationDirectory": true,
       "selectPerMachineByDefault": false,
-      "allowElevation": false
+      "allowElevation": false,
+      "include": "build/installer.nsh"
     }
   }
 }
