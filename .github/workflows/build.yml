@@ -31,6 +31,12 @@ jobs:
           & $gh attestation trusted-root | Set-Content -LiteralPath build/update-verifier/trusted-root.jsonl -Encoding utf8NoBOM
           if ($LASTEXITCODE -ne 0 -or !(Get-Item build/update-verifier/trusted-root.jsonl).Length) { throw 'Could not load the Sigstore trust roots.' }
           Invoke-WebRequest 'https://raw.githubusercontent.com/cli/cli/v2.74.0/LICENSE' -OutFile build/update-verifier/LICENSE
+      - name: Build the native Windows update helper
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /r:System.Windows.Forms.dll /out:build/update-verifier/Freequency.Update.exe build/update-helper.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows update helper compilation failed.' }
       - run: npm run package
       - name: Probe Windows update helper startup independently of Setup
         if: github.ref == 'refs/heads/freequency-update-ci'

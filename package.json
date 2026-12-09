@@ -28,7 +28,7 @@
       {
         "from": "build/update-verifier",
         "to": "update-verifier",
-        "filter": ["gh.exe", "trusted-root.jsonl", "LICENSE"]
+        "filter": ["gh.exe", "trusted-root.jsonl", "LICENSE", "Freequency.Update.exe"]
       }
     ],
     "win": {
