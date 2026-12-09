@@ -1,7 +1,7 @@
 name: Windows CI
 on:
   push:
-    branches: [main, experimental]
+    branches: [main, experimental, freequency-native-installer-review]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -9,3 +9,5 @@ permissions:
 jobs:
   windows-ci:
     uses: ./.github/workflows/build.yml
+    with:
+      upload-review-build: ${{ github.ref == 'refs/heads/freequency-native-installer-review' }}

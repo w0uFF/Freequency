@@ -185,3 +185,16 @@ test('managed CPU setup never downloads CUDA wheels or a separate language model
   assert.ok(!calls.some(args=>args.includes('sync')||args.some(a=>/rocm|xpu/.test(a))));
   assert.ok(calls.some(args=>args.join(' ') === '-m acestep.model_downloader --model main'));
 });
+
+
+test('setup identifies an RX 6800 XT while offering CPU fallback', async () => {
+  const plan = await inspectSetup({
+    store: { state: { settings: {} } }, driveDir: 'C:/Fixture', managedRoot: 'C:/Fixture/engine', candidates: [],
+    find: async () => null, fileExists: async () => false, stat: async () => ({bavail: 1n, bsize: 1n}),
+    modelList: async () => [], detect: async () => ({
+      platform: 'win32', arch: 'x64', osRelease: '10.0.26100', gpus: [{ vendor: 'AMD', name: 'AMD Radeon RX 6800 XT' }]
+    }),
+  });
+  assert.equal(plan.backend, 'cpu');
+  assert.equal(plan.unsupportedGpu, 'AMD Radeon RX 6800 XT');
+});

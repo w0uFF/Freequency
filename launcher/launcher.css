@@ -42,3 +42,13 @@ summary span { color: #c4bfd4; font-weight: 400; font-size: 13px; margin-left: 6
 #rememberChoice { accent-color: #b9a1ff; }
 #engineGuide { margin-top: 10px; }
 #useCpu { margin-top: 10px; }
+#songwriterModelChoice select { font: inherit; color: inherit; background: #28233a; border: 1px solid #665589; border-radius: 6px; padding: 4px 6px; margin-left: 6px; }
+#applyTools { background: #c1a8ff; color: #171121; border-color: #c1a8ff; font-weight: 650; }
+
+#backendChoice[hidden] { display: none; }
+#setupBackend { font: inherit; color: inherit; background: #28233a; border: 1px solid #665589; border-radius: 6px; padding: 6px 8px; max-width: 100%; }
+
+.setupOptions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+.setupOptions #rememberLabel:not([hidden]) { margin-top: 0; }
+#advanced { padding: 5px 10px; background: transparent; margin-left: auto; }
+.advancedNote { margin: 3px 0 0; }

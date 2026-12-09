@@ -1,0 +1,26 @@
+main { max-width: 575px; padding: 22px 26px; }
+form { display: grid; gap: 12px; margin-top: 20px; }
+section { margin: 0; }
+details { padding: 9px 14px; border: 1px solid #37344b; border-radius: 12px; background: #1b1926; }
+.choice { display: flex; align-items: center; gap: 8px; min-height: 30px; cursor: pointer; margin-top: 8px; }
+.choice input { accent-color: #b9a1ff; margin: 0; }
+.launch p.note { margin-top: 0; font-size: 13px; color: #b7b2c8; }
+.launcher-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 10px 0 4px; }
+.launcher-row + .launcher-row { border-top: 1px solid #37344b; margin-top: 10px; }
+.launcher-row > div { flex: 1 1 250px; }
+.launcher-row p, .launcher-row small { font-size: 13px; color: #b7b2c8; }
+.launcher-row small { font-weight: normal; }
+#status { margin: 0; }
+#status:empty { display: none; }
+footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.primary { background: #c1a8ff; color: #171121; border-color: #c1a8ff; font-weight: 650; }
+dialog:not([open]) { display: none; }
+dialog { width: min(390px, calc(100vw - 56px)); background: #1b1926; color: inherit; border: 1px solid #665589; border-radius: 14px; padding: 18px; }
+dialog::backdrop { background: #07060bbd; }
+dialog p { margin: 8px 0; color: #c4bfd4; }
+dialog footer { flex-wrap: wrap; margin-top: 14px; }
+.danger { background: #552736; border-color: #b85e79; }
+.danger:disabled { background: #35343b; border-color: #5a5862; color: #d3cedb; }
+#uninstall-error:empty { display: none; }
+#local-models .note { margin: 6px 0 8px; }
+#local-models select { min-width: 0; max-width: 100%; font: inherit; color: inherit; background: #28233a; border: 1px solid #665589; border-radius: 6px; padding: 5px 8px; }

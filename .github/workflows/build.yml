@@ -2,6 +2,9 @@ name: Windows experimental build
 on:
   workflow_call:
     inputs:
+      upload-review-build:
+        type: boolean
+        default: false
       publish-dev-build:
         type: boolean
         default: false
@@ -69,6 +72,28 @@ jobs:
           })().catch(error => { console.error(error); process.exitCode = 1; });
           '@ | node -
           if ($LASTEXITCODE -ne 0) { throw 'CPU runtime failed on Windows.' }
+      - name: Verify installed Windows uninstaller preserves music and installer
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:LOCALAPPDATA 'Freequency CI Install\Freequency'
+          $uninstaller = Join-Path $target 'Uninstall Freequency.exe'
+          if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'Installed uninstaller missing.' }
+          $userData = Join-Path $env:APPDATA 'Freequency'
+          $song = Join-Path $userData 'ci-generated-music.wav'
+          Set-Content -LiteralPath $song -Value 'preserve-generated-audio'
+          $process = Start-Process -FilePath $uninstaller -ArgumentList '/S /currentuser' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Uninstall exit code: $($process.ExitCode)" }
+          if (Test-Path -LiteralPath (Join-Path $target 'Freequency.exe')) { throw 'Installed app was not removed.' }
+          if ((Get-Content -LiteralPath $song) -ne 'preserve-generated-audio') { throw 'Uninstall touched the music library.' }
+          if (!(Get-ChildItem -LiteralPath dist -Filter 'Freequency-Setup-*-x64.exe')) { throw 'Downloaded installer no longer exists.' }
+      - name: Upload Windows installer for review
+        if: inputs.upload-review-build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Freequency-Windows-installer-review
+          path: dist/Freequency-Setup-*-x64.exe
+          if-no-files-found: error
+          retention-days: 7
       - name: Attest the tested installer
         if: inputs.publish-dev-build && github.event_name == 'push' && (github.ref == 'refs/heads/freequency-windows-preview' || (startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-exp.')))
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6

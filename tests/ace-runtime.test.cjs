@@ -49,3 +49,16 @@ test('the fresh-install check separates a CUDA candidate from missing driver, AM
   assert.equal(plan.compatibility,'reuse');
   assert.equal(plan.engineModelGB,0);
 });
+
+
+test('advanced setup lists compatible choices in recommendation order without guessing GPU support', () => {
+  const { availableBackends } = require('../launcher/hardware-plan.cjs');
+  const machine = gpus => ({ platform: 'win32', arch: 'x64', osRelease: '10.0.26100', gpus });
+  assert.deepEqual(availableBackends(machine([
+    { vendor: 'AMD', name: 'AMD Radeon RX 6800 XT' }, { vendor: 'Intel', name: 'Intel(R) UHD Graphics' },
+  ])), ['cpu']);
+  assert.deepEqual(availableBackends(machine([
+    { vendor: 'AMD', name: 'AMD Radeon RX 9070 XT' }, { vendor: 'NVIDIA', name: 'GeForce', vramGiB: 16 },
+  ])), ['cuda', 'rocm', 'cpu']);
+  assert.deepEqual(availableBackends({ platform: 'win32', arch: 'arm64' }), []);
+});

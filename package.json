@@ -1,6 +1,6 @@
 {
   "name": "freequency",
-  "version": "0.2.0-exp.22",
+  "version": "0.2.0-exp.23",
   "description": "Local-first music creation",
   "main": "desktop.cjs",
   "scripts": {

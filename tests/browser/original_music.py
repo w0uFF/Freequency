@@ -41,6 +41,46 @@ with TemporaryDirectory() as data:
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(base)
             page.wait_for_function("document.querySelector('#lyrics').value === 'Lyrics from the old draft'")
+            # Simulate default dialog visibility leaking into the stylesheet cascade.
+            page.route("**/style.css", lambda route: route.fulfill(
+                response=(response := route.fetch()), body="dialog { display: block }\n" + response.text(),
+            ))
+            page.reload()
+            page.wait_for_function("document.querySelector('#lyrics').value === 'Lyrics from the old draft'")
+            for width in (960, 1280):
+                page.set_viewport_size({"width": width, "height": 720})
+                assert page.locator("dialog").evaluate_all(
+                    "items => items.every(el => !el.open && getComputedStyle(el).display === 'none')"
+                )
+                expect(page.locator("#lyrics")).to_be_visible()
+            page.get_by_role("button", name="Settings", exact=True).click()
+            expect(page.locator("#settings")).to_be_visible()
+            page.locator("#dismiss").click()
+            expect(page.locator("#settings")).to_be_hidden()
+            page.unroute("**/style.css")
+            layouts = [(round(3840 / scale), round(2160 / scale), scale)
+                       for scale in (1, 1.25, 1.5, 2)]
+            layouts += [(1280, 720, 1), (1024, 600, 1), (800, 600, 1), (640, 480, 1), (390, 844, 1), (320, 568, 1)]
+            for width, height, scale in layouts:
+                context = b.new_context(
+                    viewport={"width": width, "height": height},
+                    device_scale_factor=scale,
+                )
+                wide = context.new_page()
+                wide.goto(base)
+                expect(wide.get_by_role("heading", name="Create", exact=True)).to_be_visible()
+                songs = wide.get_by_role("heading", name="Songs", exact=True)
+                if width < 1000:
+                    wide.get_by_role("button", name="Library", exact=True).click()
+                expect(songs).to_be_visible()
+                expect(wide.get_by_role("slider", name="Volume", exact=True)).to_be_visible()
+                assert wide.locator("dialog").evaluate_all(
+                    "items => items.every(el => !el.open && getComputedStyle(el).display === 'none')"
+                ), f"Closed dialogs visible at {width}×{height}, scale {scale}"
+                assert wide.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+                    width, height, scale, wide.evaluate("document.documentElement.scrollWidth")
+                )
+                context.close()
             for element in ['#taskType','#sourceId','#coverOptions','#importSource','#replaceLyrics']:
                 assert page.locator(element).count() == 0
             page.fill('#lyrics', 'A new original song')
@@ -69,6 +109,7 @@ with TemporaryDirectory() as data:
             second = b.new_page()
             second.goto(base)
             second.wait_for_function("async () => (await (await fetch('/api/state')).json()).jobs.some(j=>j.status==='done')")
+            expect(second.locator('#lyrics')).to_have_value('A new original song')
             second.locator('#settingsNav').click()
             assert second.locator('#interface').input_value() == 'desktop'
             second.locator('#interface').select_option('web')

@@ -13,21 +13,26 @@ const localUrl = 'http://127.0.0.1:49152';
 const idle = () => new Promise(resolve => setImmediate(resolve));
 const browserUrl = localUrl + '/?interface=browser';
 
-async function launcher({ configured = false, preference = 'both', failBrowser = false, autoCheck, rememberInterface = preference === 'web', jobs = [] } = {}) {
+async function launcher({ configured = false, preference = 'both', failBrowser = false, autoCheck, rememberInterface = preference === 'web', jobs = [], availableBackends } = {}) {
   const app = new EventEmitter();
   Object.assign(app, {
     isPackaged: true, getPath: () => path.join(dir, 'test-user-data'), getVersion: () => '0.2.0-exp.20', setAppUserModelId() {},
     requestSingleInstanceLock: () => true, whenReady: async () => {}, quit() {},
   });
   const ipc = new EventEmitter();
+  const handlers = new Map();
+  ipc.handle = (name, handler) => handlers.set(name, handler);
+  const eventFrom = window => ({ sender: window.webContents,
+    senderFrame: { url: require('node:url').pathToFileURL(window.file).href } });
   const windows = [], browser = [], errors = [], saved = [], balloons = [], updateCalls = [];
-  let menu, hostStarts = 0, setups = 0;
+  let menu, hostStarts = 0, setups = 0, now = 100;
   let finishSetup;
   const store = { state: { settings: { interface: preference, rememberInterface, enginePath: '/fixture/ACE-Step-Local' }, jobs, launcher: autoCheck === undefined ? undefined : { checkForUpdates: autoCheck } },
     save() { saved.push({ ...this.state.settings }); } };
   class Window extends EventEmitter {
-    constructor() {
+    constructor(options) {
       super();
+      this.options = options;
       this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, send() {} });
       windows.push(this);
     }
@@ -37,7 +42,7 @@ async function launcher({ configured = false, preference = 'both', failBrowser =
     hide() {}
     isDestroyed() { return false; }
     isVisible() { return false; }
-    focus() {}
+    focus() { this.focusCount = (this.focusCount || 0) + 1; }
     isMinimized() { return false; }
     close() { this.emit('closed'); }
   }
@@ -49,19 +54,22 @@ async function launcher({ configured = false, preference = 'both', failBrowser =
     }, Menu: { buildFromTemplate: value => value }, nativeImage: { createFromPath: () => ({ resize() {} }) },
     shell: { openExternal: async url => { browser.push(url); if (failBrowser) throw Error('No browser'); } },
     dialog: { showErrorBox: (...args) => errors.push(args), showMessageBox: async () => ({ response: 0 }) } },
+    'node:perf_hooks': { performance: { now: () => now } },
     'node:fs': { existsSync: () => configured, writeFileSync() {} },
     './src/diagnostics.cjs': { createDiagnostics: () => ({ add() {}, newAttempt: () => 'abcdef123456' }) },
     './launcher/updates.cjs': {
       checkUpdates: async version => { updateCalls.push(version); return { version: '0.2.0-exp.21', page: 'https://github.com/w0uFF/Freequency/releases/tag/v0.2.0-exp.21' }; },
     },
-    './src/server.cjs': { createHost: () => ({ store, start: async () => { ++hostStarts; return localUrl; } }) },
+    './src/server.cjs': { createHost: () => ({ store, beginMaintenance: () => false, start: async () => { ++hostStarts; return localUrl; } }) },
     './launcher/setup.cjs': {
-      reusable: async () => true, savedEnginePath: async () => null, inspectSetup: async () => ({ backend: 'cuda' }),
-      prepare: () => { ++setups; return new Promise(resolve => { finishSetup = resolve; }); },
+      reusable: async () => true, savedEnginePath: async () => null, inspectSetup: async () => ({ backend: 'cuda', availableBackends }),
+      prepare: ({ songwriterOptions }) => { ++setups; return new Promise(resolve => {
+        finishSetup = () => { Object.assign(store.state.settings, songwriterOptions); store.save(); resolve(); };
+      }); },
     },
   };
   vm.runInNewContext(source, {
-    require: name => modules[name] ?? require(name), __dirname: dir,
+    require: name => modules[name] ?? require(name.startsWith('./') ? path.join(dir, name) : name), __dirname: dir,
     process: { env: {}, platform: 'win32', arch: autoCheck === undefined ? 'fixture' : 'x64', execPath: '/fixture/Freequency.exe' },
     AbortController, URL,
   }, { filename: 'desktop.cjs' });
@@ -72,12 +80,17 @@ async function launcher({ configured = false, preference = 'both', failBrowser =
     await idle();
   }
   return { app, windows, browser, errors, saved, store, menu, updateCalls, balloons, starts: () => hostStarts, setups: () => setups,
-    select(mode, enabled = false, remember = true) {
-      const window = windows[0];
+    select(mode, enabled = false, remember = true, window = windows[0], model, backend = 'cuda') {
       ipc.emit('setup:start', { sender: window.webContents,
-        senderFrame: { url: require('node:url').pathToFileURL(window.file).href } }, enabled, mode, remember, 'cuda');
+        senderFrame: { url: require('node:url').pathToFileURL(window.file).href } }, enabled, mode, remember, backend, model);
     },
     finish: () => finishSetup(),
+    settings: (method, window, ...args) => handlers.get('launcher-home:' + method)(eventFrom(window), ...args),
+    closeSettings: window => ipc.emit('launcher-home:close', eventFrom(window)),
+    launchTools: (window, tool) => ipc.emit('launcher-home:tools', eventFrom(window), tool),
+    inspectSetup: window => ipc.emit('setup:inspect', eventFrom(window)),
+    cancelUninstall: window => ipc.emit('launcher-home:uninstall-cancel', eventFrom(window)),
+    advance: ms => { now += ms; },
   };
 }
 
@@ -149,18 +162,21 @@ test('launcher honors opt-out and manual checks never execute a download', async
   assert.deepEqual(run.browser, ['https://github.com/w0uFF/Freequency/releases/tag/v0.2.0-exp.21']);
 });
 
-test('installed users get a lightweight chooser until they explicitly remember a mode', async () => {
+test('installed users can launch from the standalone launcher and bypass it only when remembered', async () => {
   const run = await launcher({ configured: true, preference: 'desktop', rememberInterface: false });
   assert.equal(run.windows.length, 1);
-  assert.match(run.windows[0].file, /launcher[/\\]index.html$/);
-  run.select('web', false, false);
+  const window = run.windows[0];
+  assert.match(window.file, /launcher[/\\]home.html$/);
+  assert.equal(run.settings('save', window, 'web', false, null, true), true);
   await idle();
   assert.equal(run.setups(), 0);
   assert.equal(run.store.state.settings.rememberInterface, false);
   assert.deepEqual(run.browser, [browserUrl]);
   run.app.emit('second-instance');
-  assert.equal(run.windows.length, 2);
-  assert.ok(run.windows[1].file);
+  assert.equal(run.windows.length, 1);
+  assert.equal(run.settings('save', window, 'web', true, null, true), true);
+  run.app.emit('second-instance');
+  assert.deepEqual(run.browser, [browserUrl, browserUrl, browserUrl]);
 });
 
 test('closing the desktop window keeps the app in the tray and shows a notice', async () => {
@@ -171,4 +187,82 @@ test('closing the desktop window keeps the app in the tray and shows a notice', 
   assert.equal(prevented, true);
   assert.equal(run.balloons[0]?.title, 'Freequency is still running');
   assert.equal(run.starts(), 1);
+});
+
+test('tray launcher reopens even with a remembered interface and persists launcher preferences', async () => {
+  const run = await launcher({ configured: true, rememberInterface: true, autoCheck: false });
+  assert.equal(run.menu.slice(0, 3).map(item => item.label).join(','), 'Open Freequency Launcher,Open desktop app,Open in browser');
+  const open = run.menu[0].click;
+  open();
+  const home = run.windows[1];
+  assert.match(home.file, /launcher[/\\]home.html$/);
+  assert.equal(home.options.title, 'Freequency Launcher');
+  assert.equal(home.options.webPreferences.sandbox, true);
+  open();
+  assert.equal(run.windows.length, 2);
+  assert.equal(home.focusCount, 2);
+  assert.equal(run.browser.length, 0);
+  assert.equal(run.settings('read', home).remember, true);
+  assert.equal(run.settings('read', home).autoUpdateCheck, false);
+  assert.equal(run.settings('save', home, 'external', true, false), false);
+  assert.equal(run.settings('save', home, 'web', true, true), true);
+  assert.equal(run.store.state.settings.enginePath, '/fixture/ACE-Step-Local');
+  assert.equal(run.store.state.launcher.checkForUpdates, true);
+  assert.equal(run.browser.length, 0);
+  run.closeSettings(home);
+  open();
+  const reopened = run.windows[2];
+  assert.equal(run.settings('read', reopened).startup, 'web');
+  assert.equal(run.settings('save', reopened, 'web', false, false), true);
+  assert.equal(run.store.state.settings.rememberInterface, false);
+  assert.equal(run.store.state.settings.interface, 'web');
+});
+
+test('launcher installs optional tools without opening a new studio or changing the remembered choice', async () => {
+  const run = await launcher({ configured: true, preference: 'desktop', rememberInterface: false });
+  const home = run.windows[0];
+  run.launchTools(home, 'songwriter');
+  assert.equal(run.windows.length, 2);
+  const setup = run.windows[1];
+  assert.match(setup.file, /index.html$/);
+  run.inspectSetup(setup);
+  await idle();
+  run.select('tools', true, true, setup, 'untrusted');
+  assert.equal(run.setups(), 0);
+  run.select('tools', true, true, setup, 'qwen3:1.7b');
+  await idle();
+  assert.equal(run.setups(), 1);
+  run.finish();
+  await idle();
+  assert.equal(run.store.state.settings.songwriterModel, 'qwen3:1.7b');
+  assert.equal(run.store.state.settings.rememberInterface, false);
+  assert.equal(run.settings('read', home).songwriterEnabled, true);
+  assert.equal(run.browser.length, 0);
+  assert.ok(run.windows.every(window => !window.url));
+});
+
+test('uninstall cooldown is enforced by main process, cannot be bypassed or reused', async () => {
+  const run = await launcher({ configured: true, rememberInterface: false, autoCheck: false });
+  const home = run.windows[0];
+  assert.equal(run.settings('uninstall-begin', home), 6000);
+  run.advance(5999);
+  assert.match((await run.settings('uninstall-confirm', home)).error, /wait six seconds/);
+  run.advance(1);
+  assert.match((await run.settings('uninstall-confirm', home)).error, /Finish any active/);
+  assert.match((await run.settings('uninstall-confirm', home)).error, /Start a new/);
+  assert.equal(run.settings('uninstall-begin', home), 6000);
+  run.cancelUninstall(home);
+  run.advance(6001);
+  assert.match((await run.settings('uninstall-confirm', home)).error, /Start a new/);
+});
+
+test('advanced setup provisions only a backend offered by detected hardware', async () => {
+  const run = await launcher({ availableBackends: ['cuda', 'cpu'] });
+  run.select('desktop', false, false, run.windows[0], undefined, 'rocm');
+  await idle();
+  assert.equal(run.setups(), 0);
+  run.select('desktop', false, false, run.windows[0], undefined, 'cpu');
+  await idle();
+  assert.equal(run.setups(), 1);
+  run.finish();
 });

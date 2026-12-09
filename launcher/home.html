@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Freequency Launcher</title>
+  <link rel="stylesheet" href="launcher.css">
+  <link rel="stylesheet" href="home.css">
+  <script defer src="home.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="mark" aria-hidden="true">FQ</span>
+      <div><h1>Freequency Launcher</h1><p>Your studio and music tools</p></div>
+    </header>
+    <form>
+      <section class="launch" aria-labelledby="launch-title">
+        <h2 id="launch-title">Open Freequency</h2>
+        <p>Both options use the same music library on this PC.</p>
+        <div class="launchChoices">
+          <button type="submit" class="primary" value="desktop" disabled>Open desktop app</button>
+          <button type="submit" value="web" disabled>Open in browser</button>
+        </div>
+        <label class="choice"><input type="checkbox" id="remember" disabled> Remember my choice</label>
+        <p class="note">Next time, open the selected interface without asking. You can always reopen this launcher from the tray.</p>
+      </section>
+      <details id="tools">
+        <summary>Music tools</summary>
+        <div class="launcher-row">
+          <div><strong>ACE-Step</strong><p>Set up the music engine and its required models, or use an existing installation.</p></div>
+          <button type="button" id="engine" disabled>Manage engine</button>
+        </div>
+        <div class="launcher-row">
+          <div><strong>AI Songwriter <small>Optional</small></strong><p>Install or change your model for local lyric and style suggestions.</p></div>
+          <button type="button" id="songwriter" disabled>Set up Songwriter</button>
+        </div>
+      </details>
+      <details id="local-models">
+        <summary>Advanced: use your own models</summary>
+        <p class="note">Select a music model already loaded in ACE-Step or an Ollama model already installed on this PC. Freequency won’t download anything here.</p>
+        <button type="button" id="scan-models" disabled>Find local models</button>
+        <div class="launcher-row">
+          <label for="local-music">Music generation</label>
+          <select id="local-music" disabled><option value="">Freequency default · Turbo</option></select>
+          <button type="button" id="save-music" disabled>Use music model</button>
+        </div>
+        <div class="launcher-row">
+          <label for="local-songwriter">AI Songwriter</label>
+          <select id="local-songwriter" disabled><option value="">Find local models first</option></select>
+          <button type="button" id="save-songwriter" disabled>Use Songwriter model</button>
+        </div>
+        <p class="note" role="status" id="model-status"></p>
+      </details>
+      <details id="updates" hidden>
+        <summary>Updates</summary>
+        <div class="launcher-row">
+          <label class="choice"><input type="checkbox" id="check-updates" disabled> Check for updates at launch</label>
+        </div>
+      </details>
+      <details id="maintenance" hidden>
+        <summary>Uninstall</summary>
+        <div class="launcher-row">
+          <div><strong>Uninstall everything</strong><p>Remove the app and Freequency-managed tools. Keep your songs, library, and downloaded Setup.exe.</p></div>
+          <button type="button" class="danger" id="uninstall" disabled>Review uninstall</button>
+        </div>
+      </details>
+      <p class="note" role="status" id="status"></p>
+      <footer>
+        <button id="check-now" type="button" hidden disabled>Check for updates</button>
+        <button id="close" type="button">Close</button>
+      </footer>
+    </form>
+  </main>
+  <dialog id="uninstall-dialog" aria-labelledby="uninstall-title">
+    <h2 id="uninstall-title">Uninstall everything?</h2>
+    <p>Freequency and the music tools it installed will be removed. Generated songs, the song library, downloaded Setup.exe, and tools installed separately will stay.</p>
+    <p class="note" id="uninstall-error" role="status"></p>
+    <footer>
+      <button id="uninstall-cancel" type="button">Cancel</button>
+      <button class="danger" id="uninstall-confirm" type="button" disabled>Uninstall everything (6s)</button>
+    </footer>
+  </dialog>
+</body>
+</html>

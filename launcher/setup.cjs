@@ -5,14 +5,16 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { startOllama } = require('../src/dependencies.cjs');
-const { components } = require('../src/components.cjs');
+const { components, models: recommendedModels, localSongwriterModels } = require('../src/components.cjs');
 
 const revision = 'dce621408bee8c31b4fcf4811682eb9359e1bc94';
 const uvUrl = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip';
 const uvHash = 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a';
 const { findRuntime } = require('../src/ace-runtime.cjs');
 const { hardware } = require('../src/components.cjs');
-const { chooseHardware } = require('./hardware-plan.cjs');
+const { availableBackends, chooseHardware } = require('./hardware-plan.cjs');
+const { claimManagedEngine } = require('./uninstall-cleanup.cjs');
+const { observeModelDownload, modelEstimateBytes } = require('./model-progress.cjs');
 const recommendedFreeBytes = 50 * 10 ** 9;
 const modelGB = { 'qwen3:1.7b': 1.4, 'qwen3:4b': 2.5, 'qwen3:8b': 5.2, 'qwen3:14b': 9.3 };
 
@@ -144,6 +146,16 @@ async function managedSetup(root, progress, execute = command, signal, backend =
     UV_CACHE_DIR: path.join(root, 'uv-cache'), HF_HOME: path.join(root, 'hf-cache'),
     UV_NO_PROGRESS: '1', HF_HUB_DISABLE_IMPLICIT_TOKEN: '1', PYTHONUNBUFFERED: '1' };
   const options = { cwd: app, env, timeout: 90 * 60_000 };
+  const downloadModels = (exe, args, opts) => {
+    const title = 'Downloading music models';
+    const detail = 'Downloading required ACE-Step files. A retry reuses files already on disk.';
+    progress(title, detail);
+    const checkpoints = opts.env.ACESTEP_CHECKPOINTS_DIR
+      ? path.resolve(app, opts.env.ACESTEP_CHECKPOINTS_DIR)
+      : path.resolve(app, opts.env.ACESTEP_PROJECT_ROOT || '.', 'checkpoints');
+    return observeModelDownload(checkpoints, metrics => progress(title, detail, false, metrics),
+      () => run(exe, args, opts), { signal });
+  };
   if (backend === 'cuda') {
     if (!await exists(python(root))) {
       progress('Installing Python and dependencies', 'This can take a while. Freequency keeps these dependencies separate from system Python.');
@@ -152,17 +164,15 @@ async function managedSetup(root, progress, execute = command, signal, backend =
     progress('Testing the GPU', 'Checking that the installed music engine can use CUDA.');
     await run(python(root), ['-c', "import torch; assert torch.cuda.is_available(), 'CUDA unavailable. Update your NVIDIA driver.'; torch.empty(1, device='cuda')"], options);
     if (runtimeOnly) return;
-    progress('Downloading music models', 'The model files are large. A retry reuses downloads that have already completed.');
-    await run(uvExe(root), ['run', '--no-sync', 'acestep-download', '--model', 'main'], options);
+    await downloadModels(uvExe(root), ['run', '--no-sync', 'acestep-download', '--model', 'main'], options);
   } else {
     const installer = backend === 'rocm' ? require('./rocm-install.cjs').installRocm :
       require('./xpu-cpu-install.cjs').installXpuOrCpu;
     const runtime = await installer({kind:backend, app, uv:uvExe(root), run, env, progress});
     signal?.throwIfAborted();
     if (runtimeOnly) return;
-    progress('Downloading music models', 'Downloading the required ACE-Step model files. Other graphics runtimes are not installed.');
     const interpreter = runtime?.python || runtime || path.join(app, 'venv_' + backend, 'Scripts', 'python.exe');
-    await run(interpreter, ['-m', 'acestep.model_downloader', '--model', 'main'],
+    await downloadModels(interpreter, ['-m', 'acestep.model_downloader', '--model', 'main'],
       { ...options, env: runtime?.env || env });
   }
   await fs.writeFile(marker, '\n', { flag: 'a' });
@@ -220,7 +230,11 @@ async function prepareSongwriter(model, progress, signal) {
     }
   }
   if (!models) throw new Error('The local Songwriter did not start.');
-  if (models.some(entry => entry.name === model || entry.model === model)) return;
+  if (localSongwriterModels(models).includes(model)) return;
+  if (!recommendedModels.includes(model) || models.some(entry => [entry?.name, entry?.model].some(
+      name => typeof name === 'string' && name.toLowerCase() === model.toLowerCase()))) {
+    throw Error('This Songwriter model is not available locally. Install it in Ollama or choose a recommended model.');
+  }
   progress('Downloading the Songwriter model', 'Preparing local lyrics and style suggestions.');
   const response = await fetch('http://127.0.0.1:11434/api/pull', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -229,7 +243,7 @@ async function prepareSongwriter(model, progress, signal) {
   if (!response.ok || (await response.json()).status !== 'success') throw new Error('The Songwriter model download did not finish.');
 }
 
-async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal, backend = 'cuda',
+async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal, backend = 'cuda', userData, songwriterOptions,
   provision = managedSetup, find = findExisting, songwriter = prepareSongwriter }) {
   progress('Looking for existing components', 'Freequency only installs what is missing.');
   if (platform !== 'win32' || arch !== 'x64') throw new Error('This automatic installer is for 64-bit Windows on Intel or AMD processors.');
@@ -239,6 +253,8 @@ async function prepare({ store, managedRoot, candidates, progress, platform = pr
   signal?.throwIfAborted();
   if (!external) {
     if (!['cuda','rocm','xpu','cpu'].includes(backend)) throw new Error('No compatible automatic setup was selected.');
+    if (userData) await claimManagedEngine({ userData, root: managedRoot });
+    signal?.throwIfAborted();
     await provision(managedRoot, progress, undefined, signal, backend);
   }
   signal?.throwIfAborted();
@@ -246,10 +262,15 @@ async function prepare({ store, managedRoot, candidates, progress, platform = pr
   settings.enginePath = external || managedRoot;
   if (!external) settings.engineRuntime = backend;
   store.save();
-  const extras = components(settings);
+  const extras = components({ ...settings, ...songwriterOptions });
   if (extras.songwriterEnabled) {
     progress('Checking Songwriter', 'Looking for a local Ollama installation and model.');
     await songwriter(extras.songwriterModel, progress, signal);
+  }
+  signal?.throwIfAborted();
+  if (songwriterOptions) {
+    Object.assign(settings, extras);
+    store.save();
   }
   return settings.enginePath;
 }
@@ -265,8 +286,11 @@ async function inspectSetup({ store, driveDir, managedRoot, candidates, modelLis
       if (await fileExists(marker) && await isInstalled(managedRoot, kind)) { managedReady=true; break; }
     }
   }
-  const {compatibility, backend} = engine || managedReady ? {compatibility:'reuse',backend:null} :
-    chooseHardware(await detect(driveDir).catch(() => ({platform:process.platform,arch:process.arch})));
+  const detected = engine || managedReady ? null :
+    await detect(driveDir).catch(() => ({ platform: process.platform, arch: process.arch }));
+  const { compatibility, backend } = detected ? chooseHardware(detected) : { compatibility: 'reuse', backend: null };
+  const unsupportedGpu = backend === 'cpu' ? detected.gpus?.find(gpu =>
+    gpu.vendor === 'AMD' && /\bRX\s+\d{4}\b/i.test(gpu.name))?.name?.slice(0, 100) : undefined;
   let freeGB = null;
   try {
     const disk = await stat(driveDir, { bigint: true });
@@ -275,11 +299,14 @@ async function inspectSetup({ store, driveDir, managedRoot, candidates, modelLis
   const { songwriterEnabled, songwriterModel } = components(settings);
   let models = [];
   try { models = await modelList(); } catch {}
-  const hasModel = models.some(entry => entry.name === songwriterModel || entry.model === songwriterModel);
-  return { engine: engine || (managedReady ? managedRoot : null), destination: managedRoot, compatibility, backend, freeGB,
-    engineModelGB: engine || managedReady ? 0 : 10,
+  const localModels = localSongwriterModels(models);
+  const hasModel = localModels.includes(songwriterModel);
+  return { engine: engine || (managedReady ? managedRoot : null), destination: managedRoot, compatibility, backend, recommendedBackend: backend, availableBackends: availableBackends(detected), unsupportedGpu, freeGB,
+    engineModelGB: engine || managedReady ? 0 : modelEstimateBytes / 10 ** 9,
     engineFreeGB: engine || managedReady ? 0 : recommendedFreeBytes / 10 ** 9,
-    songwriterModel, songwriterModelGB: hasModel ? 0 : modelGB[songwriterModel], songwriterEnabled };
+    songwriterModel, songwriterModelGB: hasModel ? 0 : (modelGB[songwriterModel] || 0), songwriterEnabled,
+    songwriterModelSizes: Object.fromEntries(Object.entries(modelGB).map(([name, size]) =>
+      [name, localModels.includes(name) ? 0 : size])), localSongwriterModels: localModels };
 }
 
 module.exports = { prepare, installed, reusable, classifyHardware, findExisting, managedSetup, savedEnginePath, diskSpaceMessage, inspectSetup };

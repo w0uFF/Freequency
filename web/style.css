@@ -7,3 +7,6 @@
 .generateDock{position:sticky;bottom:0;background:#151321;padding:8px 0;z-index:2}.generateDock #message{margin:0 0 6px;color:#d7caff;overflow-wrap:anywhere}.generateDock #message:empty{display:none}.generateDock button{width:100%}
 
 .brandLogo{width:36px;height:36px;flex-shrink:0} #engineCapabilities{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Closed dialogs never take a slot in the studio grid. */
+dialog:not([open]) { display: none !important; }
