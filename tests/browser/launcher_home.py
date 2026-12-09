@@ -21,6 +21,7 @@ with sync_playwright() as playwright:
           saveModel: async (...args) => { launcherCalls.push(args); return true; },
           checkUpdates: () => launcherCalls.push('check'),
           onRefresh() {},
+          onDownloads: callback => window.launcherDownloadEvent = callback,
           beginUninstall: async () => 6000,
           cancelUninstall: () => launcherCalls.push('cancel'),
           confirmUninstall: async () => { launcherCalls.push('confirm'); return {error:'Fixture result'}; },
@@ -39,6 +40,23 @@ with sync_playwright() as playwright:
         page.get_by_role("checkbox", name="Remember my choice").uncheck()
         expect(page.locator("#save-feedback")).to_have_text("Preferences saved.")
         assert page.evaluate("document.documentElement.scrollHeight") == before
+    page.set_viewport_size({"width":400,"height":340})
+    page.evaluate("""launcherDownloadEvent([
+      {label:'Freequency update',phase:'Downloading',bytes:5000000,total:2000000000,rate:10000000},
+      {label:'AI Songwriter model',phase:'Downloading',bytes:2000000,total:null,rate:1000000},
+      {label:'ACE-Step models',phase:'Downloading',bytes:null,total:null,rate:null}
+    ])""")
+    expect(page.locator("#downloads")).to_be_visible()
+    expect(page.locator("#download-list")).to_contain_text("5.0 MB / 2.0 GB · 10.0 MB/s")
+    expect(page.locator("#download-list")).to_contain_text("2.0 MB · 1.0 MB/s")
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    page.get_by_role("button", name="Settings", exact=True).click()
+    expect(page.locator("#downloads")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    page.get_by_role("button", name="Back to launcher").click()
+    page.evaluate("launcherDownloadEvent([])")
+    expect(page.locator("#downloads")).to_be_hidden()
+    page.set_viewport_size({"width":820,"height":492})
     page.evaluate("launcherCalls.length=0")
     page.get_by_role("checkbox", name="Remember my choice").check()
     page.get_by_role("button", name="Open in browser").click()

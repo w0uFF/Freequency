@@ -8,6 +8,14 @@ const { classifyHardware, inspectSetup } = require('../launcher/setup.cjs');
 
 const root = path.resolve('ACE-Step fixture');
 
+test('managed ACE logs Python fault stacks locally across Windows runtimes',()=>{
+  for(const kind of ['cuda','rocm','xpu','cpu']){
+    const spec=launchSpec({kind,root,app:root,executable:'fixture'},'key');
+    assert.equal(spec.env.PYTHONFAULTHANDLER,'1');
+    assert.equal(spec.env.ACESTEP_API_HOST,'127.0.0.1');
+  }
+});
+
 test('existing official alternate runtimes launch directly without running CUDA uv sync', async () => {
   for (const [kind, suffix, device] of [['rocm','rocm','cuda'],['xpu','xpu','xpu'],['cpu','cpu','cpu']]) {
     const executable = path.join(root,'venv_'+suffix,'Scripts','python.exe');
@@ -61,4 +69,22 @@ test('advanced setup lists compatible choices in recommendation order without gu
     { vendor: 'AMD', name: 'AMD Radeon RX 9070 XT' }, { vendor: 'NVIDIA', name: 'GeForce', vramGiB: 16 },
   ])), ['cuda', 'rocm', 'cpu']);
   assert.deepEqual(availableBackends({ platform: 'win32', arch: 'arm64' }), []);
+});
+
+test('existing NVIDIA ACE-Step keeps the pre-exp.22 launch command and engine environment',()=>{
+  const token='test-key';
+  const app=path.join(root,'ACE-Step-1.5-main');
+  const executable=path.join(root,'tools','uv.exe');
+  const spec=launchSpec({kind:'cuda',root,app,executable},token);
+  assert.equal(spec.command,executable);
+  assert.deepEqual(spec.args,['run','--no-sync','acestep-api','--api-key',token]);
+  const {PYTHONFAULTHANDLER,...engineEnv}=spec.env;
+  assert.equal(PYTHONFAULTHANDLER,'1');
+  assert.deepEqual(engineEnv,{
+    HF_HOME:path.join(root,'hf-cache'),UV_CACHE_DIR:path.join(root,'uv-cache'),
+    UV_PYTHON_INSTALL_DIR:path.join(root,'python'),ACESTEP_API_HOST:'127.0.0.1',
+    ACESTEP_API_PORT:'8001',ACESTEP_API_KEY:token,ACESTEP_CONFIG_PATH:'acestep-v15-turbo',
+    ACESTEP_LM_MODEL_PATH:'acestep-5Hz-lm-1.7B',ACESTEP_INIT_LLM:'true',
+    ACESTEP_LM_BACKEND:'pt',ACESTEP_DEVICE:'cuda',ACESTEP_OFFLOAD_TO_CPU:'true'
+  });
 });

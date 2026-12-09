@@ -25,13 +25,13 @@ test('fresh launcher installs only ACE-Step unless Songwriter is enabled', async
   assert.deepEqual(calls, [['ace', '/private'], 'save']);
   calls.length = 0;
   store.state.settings.songwriterEnabled = true;
-  await prepare(options);
-  assert.deepEqual(calls, [['ace', '/private'], 'save', ['songwriter', 'qwen3:4b']]);
+  await prepare({...options,find:async paths=>paths.includes('/private')?'/private':null});
+  assert.deepEqual(calls, ['save', ['songwriter', 'qwen3:4b']]);
 });
 
 test('launcher reuses an existing engine and respects disabled Songwriter', async () => {
   const { calls, options, store } = setup({ find: async paths => {
-    assert.deepEqual(paths, ['/selected', '/existing']); return '/selected';
+    assert.deepEqual(paths, ['/selected']); return '/selected';
   } });
   store.state.settings = { enginePath: '/selected', songwriterEnabled: false };
   assert.equal(await prepare(options), '/selected');
@@ -197,4 +197,36 @@ test('setup identifies an RX 6800 XT while offering CPU fallback', async () => {
   });
   assert.equal(plan.backend, 'cpu');
   assert.equal(plan.unsupportedGpu, 'AMD Radeon RX 6800 XT');
+});
+
+test('auto preserves a configured CUDA install and its backend before checking other GPUs or paths', async () => {
+  const { options, store } = setup({
+    backend:'cpu',
+    find:findExisting,
+    verifyRuntime:async (root, kind)=>{assert.equal(root,'/private');assert.equal(kind,'cuda');return true;},
+    provision:async()=>assert.fail('restored a working installation')
+  });
+  store.state.settings={enginePath:'/private',engineRuntime:'cuda'};
+  const plan=await inspectSetup({...options,driveDir:'/test',modelList:async()=>[],detect:async()=>assert.fail('redetected hardware')});
+  assert.equal(plan.compatibility,'reuse');
+  await prepare(options);
+  assert.deepEqual(store.state.settings,{enginePath:'/private',engineRuntime:'cuda'});
+});
+
+test('a failed explicitly chosen folder preserves the previous CUDA path and skips fallback installation', async () => {
+  const { options, store, calls }=setup({
+    preferredRoot:'/unavailable',find:findExisting,
+    verifyRuntime:async root=>{assert.equal(root,'/unavailable');return false;}
+  });
+  store.state.settings={enginePath:'/selected',engineRuntime:'cuda'};
+  await assert.rejects(prepare(options),/previous engine was kept/);
+  assert.deepEqual(store.state.settings,{enginePath:'/selected',engineRuntime:'cuda'});
+  assert.deepEqual(calls,[]);
+});
+
+test('a failed runtime probe cannot overwrite the same configured engine with a different backend', async () => {
+  const { options, store, calls }=setup({backend:'cpu'});
+  store.state.settings={enginePath:'/private',engineRuntime:'cuda'};
+  await assert.rejects(prepare(options),/overwrite your current ACE-Step/);
+  assert.deepEqual(calls,[]);
 });

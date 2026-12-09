@@ -125,3 +125,24 @@ main { width: min(100%, 880px); max-width: none; padding: 12px clamp(14px, 4.25v
 #update-download .note { margin: 4px 0 0; }
 #update-message { margin: 3px 0; font-size: .88rem; }
 #update-actions { justify-content: flex-start; }
+#downloads { margin-top: 6px; padding: 5px 8px; border-left: 2px solid var(--rose); background: #1b1524; }
+#downloads strong { font-size: 13px; }
+#download-list { list-style: none; margin: 0; padding: 0; }
+#download-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+#download-list span { min-width: 0; }
+#download-list span + span { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
+main:has(#downloads:not([hidden])) #settings-view { max-height: calc(100dvh - 163px); }
+@media (max-height: 430px) {
+  main:has(#downloads:not([hidden])) .launch { padding-block: 4px; }
+  main:has(#downloads:not([hidden])) .launch .eyebrow { margin-bottom: 5px; }
+  main:has(#downloads:not([hidden])) .launch h2 { font-size: clamp(24px, 5vw, 37px); }
+  main:has(#downloads:not([hidden])) .launch .intro { margin-top: 6px; }
+  main:has(#downloads:not([hidden])) .launchChoices { margin-top: 8px; }
+}
+@media (max-height: 430px) {
+  main:has(#downloads:not([hidden])) .launch { min-height: 0; }
+  main:has(#downloads:not([hidden])) .launch .intro,
+  main:has(#downloads:not([hidden])) .launch .eyebrow,
+  main:has(#downloads:not([hidden])) .headline-break,
+  main:has(#downloads:not([hidden])) .library-note { display: none; }
+}

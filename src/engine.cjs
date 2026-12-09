@@ -9,7 +9,32 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
 function listening(port){return new Promise(r=>{const s=net.connect(port,'127.0.0.1');s.setTimeout(500);const done=v=>{s.destroy();r(v)};s.once('connect',()=>done(true));s.once('error',()=>done(false));s.once('timeout',()=>done(false));});}
 class AceEngine {
  constructor(data){this.data=data;this.base='http://127.0.0.1:8001';this.token=process.env.ACESTEP_API_KEY||'';this.child=null;}
- async request(route,body){const res=await fetch(this.base+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+this.token},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(route==='/format_input'?180000:30000),redirect:'error'});const raw=await res.text();if(!res.ok)throw Error(`ACE-Step HTTP ${res.status}: ${raw.slice(0,500).replaceAll(this.token||'\0','[redacted]')}`);const obj=JSON.parse(raw);if(obj.code!==200)throw Error('ACE-Step rejected request: '+String(obj.error));return obj.data;}
+ async exchange(url, options, read){
+  const child=this.child;
+  try{
+   const response=await fetch(url,options);
+   return await read(response);
+  }catch(error){
+   if(error.name==="TimeoutError")throw new Error("The local ACE-Step request timed out. Check that the local engine is running before trying again.",{cause:error});
+   const code=error.cause?.code;
+   const disconnected=error instanceof TypeError&&(error.message==="fetch failed"||error.message==="terminated"||
+    ["ECONNREFUSED","ECONNRESET","EPIPE","UND_ERR_SOCKET"].includes(code));
+   if(!disconnected)throw error;
+   if(child&&(child.exitCode!=null||child.signalCode!=null)){
+    const status=Number.isInteger(child.exitCode)&&((child.exitCode>>>0)>=0xC0000000)
+     ?" (0x"+(child.exitCode>>>0).toString(16).toUpperCase()+")":"";
+    throw Object.assign(new Error("ACE-Step stopped unexpectedly"+status+". Start a new generation to restart the local engine.",{cause:error}),{code:"ACE_PROCESS_EXIT"});
+   }
+   throw Object.assign(new Error("Lost connection to the local ACE-Step engine. Check that it is still running before trying again.",{cause:error}),{code:"ACE_LOCAL_CONNECTION"});
+  }
+ }
+ async request(route,body){
+  const [res,raw]=await this.exchange(this.base+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+this.token},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(route==='/format_input'?180000:30000),redirect:'error'},async res=>[res,await res.text()]);
+  if(!res.ok)throw Error(`ACE-Step HTTP ${res.status}: ${raw.slice(0,500).replaceAll(this.token||'\0','[redacted]')}`);
+  const obj=JSON.parse(raw);
+  if(obj.code!==200)throw Error('ACE-Step rejected request: '+String(obj.error));
+  return obj.data;
+ }
  async loadedModels(){return loadedMusicModels(await this.request('/v1/models'));}
  async capabilities(){return require('./capabilities.cjs').probeCapabilities(this.base,this.token);}
  async ready(settings){if(this.starting)return this.starting;this.starting=this.start(settings);try{return await this.starting}finally{this.starting=null}}
@@ -36,7 +61,14 @@ class AceEngine {
  }
  async submit(d, musicModel){if(d.taskType!==undefined&&d.taskType!=='text2music')throw Error('Only original music generation is supported');const model=await selectedMusicModel(route=>this.request(route),musicModel);let style=d.style.trim();if(!style&&this.runtimeKind==='cpu')style=d.instrumental?'Melodic instrumental, steady groove':'Melodic pop, clear vocals';if(!style){const result=await this.request('/format_input',{prompt:'Choose a musical style appropriate for these lyrics',lyrics:d.instrumental?'[Instrumental]':d.lyrics,param_obj:'{}'});style=String(result?.caption||'').trim();if(!style)throw Error('Automatic style generation returned no caption. Enter a style manually or retry.');}const body={prompt:style,lyrics:d.instrumental?'[Instrumental]':d.lyrics,thinking:this.runtimeKind!=='cpu'&&d.thinking,vocal_language:d.language,audio_format:d.audioFormat||'wav',sample_mode:false,use_format:false,use_cot_caption:false,use_cot_language:false,model,bpm:d.bpm||null,audio_duration:d.duration||null,key_scale:d.key,time_signature:d.timeSignature??'4',inference_steps:d.steps,batch_size:1,use_random_seed:d.seed===-1,seed:d.seed,task_type:'text2music'};if(d.inferenceMethod)body.infer_method=d.inferenceMethod;if(body.thinking){for(const [input,field] of [['lmTemperature','lm_temperature'],['lmTopP','lm_top_p'],['lmTopK','lm_top_k']])if(d[input]!=null)body[field]=d[input];}this.lastRequest={scope:'outgoing-request-only',styleOrigin:d.style.trim()?'user':this.runtimeKind==='cpu'?'cpu-default':'native-formatter',transport:'json',taskType:body.task_type,thinking:body.thinking,steps:body.inference_steps,duration:body.audio_duration,model:body.model};const result=await this.request('/release_task',body);return result.task_id;}
  async status(id){return (await this.request('/query_result',{task_id_list:[id]}))[0];}
- async audio(file){const url=new URL(file,this.base);if(url.origin!==this.base||url.pathname!=='/v1/audio')throw Error('Unexpected audio URL');const res=await fetch(url,{headers:{Authorization:'Bearer '+this.token},redirect:'error',signal:AbortSignal.timeout(120000)});if(!res.ok)throw Error('Audio download failed: '+res.status);return Buffer.from(await res.arrayBuffer());}
+ async audio(file){
+  const url=new URL(file,this.base);
+  if(url.origin!==this.base||url.pathname!=='/v1/audio')throw Error('Unexpected audio URL');
+  return this.exchange(url,{headers:{Authorization:'Bearer '+this.token},redirect:'error',signal:AbortSignal.timeout(120000)},async res=>{
+   if(!res.ok)throw Error('Audio download failed: '+res.status);
+   return Buffer.from(await res.arrayBuffer());
+  });
+ }
  stop(){if(this.child&&this.child.exitCode===null){if(process.platform==='win32')spawn('taskkill',['/pid',String(this.child.pid),'/t','/f'],{windowsHide:true});else this.child.kill();}}
 }
 module.exports={AceEngine,delay};

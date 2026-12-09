@@ -9,6 +9,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createDiagnostics } = require('./src/diagnostics.cjs');
 const { createHost } = require('./src/server.cjs');
+const { setupDownload, writerDownload, updateDownload } = require('./launcher/download-activity.cjs');
 const { createLauncherUpdater, updaterVerifier } = require('./launcher/launcher-updater.cjs');
 const { models, installedSongwriterModels, requireLocalSongwriterModel, isSongwriterModelName } = require('./src/components.cjs');
 const { validMusicModel } = require('./src/music-models.cjs');
@@ -26,6 +27,12 @@ let host, studio, setup, launcherWindow, tray, url, diagnostics, setupAttempt, s
 let preparing = false, choosing = false, quitting = false, studioReady = false;
 let setupPlan = null, selectedRoot = null, selectedDestination = null, setupAbort = null, closeAfterCancel = false, setupMode = null;
 let launcherUpdater, revealUpdate = false, startupCheckDone = false;
+let setupTransfer = null, writerTransfer = null;
+const downloads = () => [updateDownload(launcherUpdater?.state()), setupTransfer, writerTransfer].filter(Boolean);
+function notifyDownloads() {
+  if (launcherWindow?.isVisible() && !launcherWindow.isDestroyed())
+    launcherWindow.webContents.send('launcher-home:downloads', downloads());
+}
 let uninstallConfirmation, uninstalling = false;
 const uninstallDelay = 6000;
 const updatesSupported = () => app.isPackaged && process.platform === 'win32' && process.arch === 'x64';
@@ -146,6 +153,7 @@ function showLauncher() {
   if (launcherWindow.isMinimized()) launcherWindow.restore();
   launcherWindow.show();
   launcherWindow.focus();
+  notifyDownloads();
 }
 
 function setUpdatePreference(enabled) {
@@ -161,6 +169,7 @@ function registerLauncher() {
     revealUpdate = false;
     return {
       update: launcherUpdater?.state() || { phase: 'idle' },
+      downloads: downloads(),
       showUpdate,
       startup: preferredInterface(),
       remember: host.store.state.settings.rememberInterface === true,
@@ -360,6 +369,8 @@ const setupStages = {
 };
 function progress(title, detail, failed = false, metrics) {
   setupStage = setupStages[title] || setupStage;
+  setupTransfer = preparing ? setupDownload(title, failed, metrics) : null;
+  notifyDownloads();
   if (setup && !setup.isDestroyed()) setup.webContents.send('setup:status', { title, detail, failed, metrics });
 }
 
@@ -390,8 +401,8 @@ async function sendPlan() {
   setupPlan = null;
   try {
     const { driveDir, managedRoot, candidates } = await setupContext();
-    const settings = selectedRoot ? { ...host.store.state.settings, enginePath: selectedRoot } : host.store.state.settings;
-    const plan = await inspectSetup({ store: { state: { settings } }, driveDir, managedRoot, candidates });
+    const settings = host.store.state.settings;
+    const plan = await inspectSetup({ store: { state: { settings } }, driveDir, managedRoot, candidates, preferredRoot: selectedRoot });
     if (window === setup && !window.isDestroyed()) {
       setupPlan = plan;
       window.webContents.send('setup:plan', { ...plan, toolMode: setupMode });
@@ -430,17 +441,14 @@ async function startSetup(songwriterEnabled, mode, remember, backend, songwriter
   const { signal } = setupAbort;
   try {
     const { dir, managedRoot, candidates } = await setupContext();
-    if (selectedDestination) {
-      host.store.state.launcher = { ...host.store.state.launcher, engineDestination: selectedDestination };
-    }
-    if (selectedRoot && selectedRoot !== host.store.state.settings.enginePath) {
-      host.store.state.settings.enginePath = selectedRoot;
-      delete host.store.state.settings.engineRuntime;
-    }
-    host.store.save();
     await prepare({ store: host.store, managedRoot, candidates, progress, signal, backend, userData: dir,
+      preferredRoot: selectedRoot,
       songwriterOptions: { songwriterEnabled, ...(songwriterModel === undefined ? {} : { songwriterModel }) } });
     signal.throwIfAborted();
+    if (selectedDestination) {
+      host.store.state.launcher = { ...host.store.state.launcher, engineDestination: selectedDestination };
+      host.store.save();
+    }
     const final = path.join(dir, 'setup-complete-v1');
     require('node:fs').writeFileSync(final, '\n', { flag: 'a' });
     preparing = false;
@@ -459,7 +467,7 @@ async function startSetup(songwriterEnabled, mode, remember, backend, songwriter
       diagnostics?.add(setupStage, error, setupAttempt);
       progress('Setup needs attention', String(error.message).slice(-600), true);
     }
-  } finally { setupAbort = null; }
+  } finally { setupAbort = null; setupTransfer = null; notifyDownloads(); }
 }
 
 function cancelSetup(close = false) {
@@ -532,7 +540,10 @@ else {
   app.whenReady().then(async () => {
     const dir = app.getPath('userData');
     diagnostics = createDiagnostics(dir);
-    host = createHost({ dir, port: 0, diagnostics, onLastBrowserClosed: () => {
+    host = createHost({ dir, port: 0, diagnostics, onSongwriterStage: (stage, metrics) => {
+      writerTransfer = writerDownload(stage, metrics);
+      notifyDownloads();
+    }, onLastBrowserClosed: () => {
       if (!studio?.isVisible() && !setup?.isVisible() && !launcherWindow?.isVisible()) notifyStillRunning();
     } });
     url = await host.start();
@@ -541,6 +552,7 @@ else {
       installedApp: process.execPath, verify: updaterVerifier(process.resourcesPath),
       announce: state => {
         if (launcherWindow && !launcherWindow.isDestroyed()) launcherWindow.webContents.send('launcher-home:update-state', state);
+        notifyDownloads();
       },
       tryBegin: () => !quitting && !uninstalling && !preparing && !choosing && !setup && host.beginMaintenance(),
       releaseEngine: () => host.releaseManagedEngine(), end: () => host.endMaintenance(),

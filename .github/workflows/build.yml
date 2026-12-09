@@ -110,7 +110,7 @@ jobs:
           })().catch(error => { console.error(error); process.exitCode = 1; });
           '@ | node -
           if ($LASTEXITCODE -ne 0) { throw 'CPU runtime failed on Windows.' }
-      - name: Package an older update-capable CI fixture
+      - name: Package an older version of the current updater as a CI fixture
         shell: pwsh
         timeout-minutes: 12
         run: |
@@ -123,7 +123,7 @@ jobs:
           } finally {
             [IO.File]::WriteAllText((Join-Path $PWD 'package.json'), $package)
           }
-      - name: Verify an older install updates and relaunches without losing music
+      - name: Verify the update-capable fixture relaunches without losing music
         shell: pwsh
         timeout-minutes: 4
         run: |

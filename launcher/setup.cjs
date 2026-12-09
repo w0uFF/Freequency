@@ -250,15 +250,29 @@ async function prepareSongwriter(model, progress, signal) {
   await streamSongwriterPull(response, metrics => progress(title, detail, false, metrics), { signal });
 }
 
-async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal, backend = 'cuda', userData, songwriterOptions,
+async function findSetupEngine(settings, preferredRoot, managedRoot, candidates, find, verifyRuntime) {
+  const preferred = preferredRoot || settings.enginePath;
+  if (preferred) {
+    const pinned = preferred === settings.enginePath ? settings.engineRuntime : undefined;
+    const valid = await find([preferred], root => verifyRuntime(root, pinned));
+    if (valid === preferred) return preferred;
+    if (preferredRoot) throw new Error('The selected ACE-Step folder did not pass its runtime check. Your previous engine was kept.');
+  }
+  return find(candidates.filter(root => root !== managedRoot && root !== preferred));
+}
+
+async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal, backend = 'cuda', userData, songwriterOptions, preferredRoot, verifyRuntime = reusable,
   provision = managedSetup, find = findExisting, songwriter = prepareSongwriter }) {
   progress('Looking for existing components', 'Freequency only installs what is missing.');
   if (platform !== 'win32' || arch !== 'x64') throw new Error('This automatic installer is for 64-bit Windows on Intel or AMD processors.');
   const settings = store.state.settings;
-  let external = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
-  if (!external && backend === null) external = await find([managedRoot]);
+  let external = await findSetupEngine(settings, preferredRoot, managedRoot, candidates, find, verifyRuntime);
+  if (!external && backend === null && managedRoot !== settings.enginePath) external = await find([managedRoot]);
   signal?.throwIfAborted();
   if (!external) {
+    if (settings.enginePath === managedRoot && settings.engineRuntime && backend !== settings.engineRuntime) {
+      throw new Error('Changing the runtime would overwrite your current ACE-Step installation. Choose a different install location.');
+    }
     if (!['cuda','rocm','xpu','cpu'].includes(backend)) throw new Error('No compatible automatic setup was selected.');
     if (userData) await claimManagedEngine({ userData, root: managedRoot });
     signal?.throwIfAborted();
@@ -282,10 +296,10 @@ async function prepare({ store, managedRoot, candidates, progress, platform = pr
   return settings.enginePath;
 }
 
-async function inspectSetup({ store, driveDir, managedRoot, candidates, modelList = ollamaTags,
-  find = findExisting, isInstalled = reusable, fileExists = exists, stat = fs.statfs, detect = hardware }) {
+async function inspectSetup({ store, driveDir, managedRoot, candidates, preferredRoot, modelList = ollamaTags,
+  find = findExisting, verifyRuntime = reusable, isInstalled = reusable, fileExists = exists, stat = fs.statfs, detect = hardware }) {
   const settings = store.state.settings;
-  const engine = await find([settings.enginePath, ...candidates].filter(p => p !== managedRoot));
+  const engine = await findSetupEngine(settings, preferredRoot, managedRoot, candidates, find, verifyRuntime);
   let managedReady = false;
   if (!engine) {
     for (const kind of ['cuda','rocm','xpu','cpu']) {

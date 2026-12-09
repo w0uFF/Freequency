@@ -4,15 +4,15 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createLauncherUpdater } = require('../launcher/launcher-updater.cjs');
 
-const offer = { version: '0.2.0-exp.26', total: 3457, supported: true, release: { privately: 'passed only to verifier' } };
+const offer = { version: '0.2.0-exp.27', total: 3457, supported: true, release: { privately: 'passed only to verifier' } };
 
 function fixture(options = {}) {
   const calls = [];
   let busy = false;
   const updater = createLauncherUpdater({
-    currentVersion: '0.2.0-exp.25', tempRoot: '/test-tmp', installedApp: 'Freequency.exe',
+    currentVersion: '0.2.0-exp.26', tempRoot: '/test-tmp', installedApp: 'Freequency.exe',
     announce: ({ phase }) => calls.push(phase),
-    check: async version => { assert.equal(version, '0.2.0-exp.25'); return offer; },
+    check: async version => { assert.equal(version, '0.2.0-exp.26'); return offer; },
     verify: async () => true,
     stage: async ({ release, onProgress }) => {
       assert.equal(release, offer.release);

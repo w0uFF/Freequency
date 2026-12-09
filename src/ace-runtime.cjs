@@ -57,6 +57,7 @@ function launchSpec(runtime, token) {
     args: alt ? ['-u', path.join(runtime.app, 'acestep', 'api_server.py'), '--host', '127.0.0.1', '--port', '8001', '--api-key', token]
       : ['run', '--no-sync', 'acestep-api', '--api-key', token],
     env: {
+      PYTHONFAULTHANDLER: '1',
       ACESTEP_API_HOST: '127.0.0.1', ACESTEP_API_PORT: '8001', ACESTEP_API_KEY: token,
       ACESTEP_CONFIG_PATH: 'acestep-v15-turbo', ACESTEP_LM_BACKEND: 'pt',
       ACESTEP_LM_MODEL_PATH: 'acestep-5Hz-lm-1.7B',

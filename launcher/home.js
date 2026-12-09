@@ -55,6 +55,7 @@ async function load() {
     get('songwriter').textContent = current.songwriterEnabled ? 'Change Songwriter model' : 'Set up Songwriter';
     controls.forEach(control => { control.disabled = false; });
     renderUpdate(current.update || { phase: 'idle' });
+    renderDownloads(current.downloads);
     if (current.showUpdate) revealUpdate();
   } catch {
     startup = null;
@@ -177,10 +178,30 @@ function revealUpdate() {
 
 function updateSize(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes >= 1000000000) return (bytes / 1000000000).toFixed(1) + ' GB';
   if (bytes >= 1000000) return (bytes / 1000000).toFixed(1) + ' MB';
   if (bytes >= 1000) return (bytes / 1000).toFixed(0) + ' KB';
   return bytes + ' B';
 }
+
+function renderDownloads(rows) {
+  const list = get('download-list');
+  const status = (Array.isArray(rows) ? rows : []).slice(0, 3).map(row => {
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = row.label;
+    const metric = document.createElement('span');
+    const total = row.total !== null ? ' / ' + (row.estimated ? 'about ' : '') + updateSize(row.total) : '';
+    const rate = row.rate !== null && row.phase === 'Downloading' ? ' · ' + updateSize(row.rate) + '/s' : '';
+    const scope = row.scope === 'disk' ? ' on disk' : row.scope === 'file' ? ' · current file' : '';
+    metric.textContent = row.bytes !== null ? updateSize(row.bytes) + total + rate + scope + (row.phase !== 'Downloading' ? ' · ' + row.phase : '') : row.phase + '…';
+    item.append(label, metric);
+    return item;
+  });
+  list.replaceChildren(...status);
+  get('downloads').hidden = status.length === 0;
+}
+api.onDownloads?.(renderDownloads);
 
 function renderUpdate(state) {
   updateState = state;
@@ -194,7 +215,7 @@ function renderUpdate(state) {
       : 'Freequency ' + version + ' is available, but this build cannot verify it for in-app installation.',
     available: 'Freequency ' + version + ' · ' + updateSize(total) + '. Download and install it here? Freequency restarts when ready.',
     downloading: 'Downloading release ' + version + '…',
-    verifying: 'Verifying the installer’s digital provenance…',
+    verifying: 'Verifying the app update…',
     ready: state.busy ? 'Update verified. Finish any music generation or setup, then install and restart.' : 'Update verified and ready.',
     installing: 'Installing update. Freequency will reopen automatically.',
     'check-error': 'Could not check for updates. Please try again later.',

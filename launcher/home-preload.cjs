@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('freequencyLauncher', {
   installUpdate: () => ipcRenderer.send('launcher-home:install-update'),
   dismissUpdate: () => ipcRenderer.send('launcher-home:dismiss-update'),
   updateRevealed: () => ipcRenderer.send('launcher-home:update-revealed'),
+  onDownloads: listener => ipcRenderer.on('launcher-home:downloads', (_event, rows) => listener(rows)),
   onUpdate: listener => ipcRenderer.on('launcher-home:update-state', (_event, state) => listener(state)),
   onShowUpdate: listener => ipcRenderer.on('launcher-home:show-update', () => listener()),
   onRefresh: listener => ipcRenderer.on('launcher-home:refresh', () => listener()),

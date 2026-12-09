@@ -11,7 +11,7 @@ const codes = new Set([
   'generation_engine', 'generation_timeout', 'generation_audio', 'audio_conversion',
   'songwriter', 'draft_save', 'settings_save', 'library_action', 'export_failed', 'api_other',
 ]);
-const reasons = new Set(['failed', 'cancelled', 'auth', 'network', 'disk_space', 'permission',
+const reasons = new Set(['failed', 'cancelled', 'auth', 'network', 'engine_exit', 'engine_connection', 'disk_space', 'permission',
   'not_found', 'gpu_unavailable', 'timeout', 'busy']);
 const limit = 60;
 const maxFileSize = 16384;
@@ -20,6 +20,8 @@ function classify(error) {
   const name = error?.name;
   const code = error?.code;
   const message = typeof error?.message === 'string' ? error.message.slice(0, 1000) : '';
+  if (code === 'ACE_PROCESS_EXIT') return 'engine_exit';
+  if (code === 'ACE_LOCAL_CONNECTION') return 'engine_connection';
   if (name === 'AbortError') return 'cancelled';
   if (/^ACE-Step HTTP (401|403)\b/.test(message)) return 'auth';
   if (code === 'ENOSPC' || /^A fresh setup needs 50 GB\b/.test(message)) return 'disk_space';
