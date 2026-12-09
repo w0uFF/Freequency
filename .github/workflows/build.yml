@@ -32,6 +32,10 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !(Get-Item build/update-verifier/trusted-root.jsonl).Length) { throw 'Could not load the Sigstore trust roots.' }
           Invoke-WebRequest 'https://raw.githubusercontent.com/cli/cli/v2.74.0/LICENSE' -OutFile build/update-verifier/LICENSE
       - run: npm run package
+      - name: Probe Windows update helper startup independently of Setup
+        if: github.ref == 'refs/heads/freequency-update-ci'
+        continue-on-error: true
+        run: node tests/windows-update-helper-probe.cjs
       - name: Verify installer and persistent shortcut
         shell: pwsh
         run: |
@@ -39,8 +43,14 @@ jobs:
           if (@($setup).Count -ne 1) { throw 'Expected one Windows installer.' }
           $customInstall = Join-Path $env:LOCALAPPDATA 'Freequency CI Install\Freequency'
           $installArguments = '/S /currentuser --freequency-install-dir="{0}"' -f $customInstall
+          $started = Get-Date
           $process = Start-Process -FilePath $setup.FullName -ArgumentList $installArguments -Wait -PassThru
-          if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)" }
+          if ($process.ExitCode -ne 0) {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $started } -ErrorAction SilentlyContinue |
+              Where-Object { $_.Properties.Count -ge 7 -and $_.Properties[0].Value -match '^Freequency' } |
+              Select-Object -First 3 | ForEach-Object { Write-Output ('Application fault: {0}; module: {1}; exception: {2}' -f $_.Properties[0].Value, $_.Properties[3].Value, $_.Properties[6].Value) }
+            throw "Installer exit code: $($process.ExitCode)"
+          }
           $shortcuts = [Environment]::GetFolderPath('Programs')
           $link = Get-ChildItem -LiteralPath $shortcuts -Filter 'Freequency.lnk' -Recurse | Select-Object -First 1
           if (!$link) { throw 'Start menu shortcut not installed.' }
