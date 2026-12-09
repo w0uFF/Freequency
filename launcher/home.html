@@ -68,7 +68,7 @@
       </div>
       <div id="settings-view" hidden>
         <div class="settings-intro"><button id="settings-back" type="button">← Back to launcher</button><h2 tabindex="-1" id="settings-title">Settings</h2><p>Manage your music tools and updates.</p></div>
-      <details id="tools">
+      <details id="tools" open>
         <summary>Music tools</summary>
         <div class="launcher-row">
           <div><strong>ACE-Step</strong><p>Set up the music engine and its required models, or use an existing installation.</p></div>
@@ -79,7 +79,7 @@
           <button type="button" id="songwriter" disabled>Set up Songwriter</button>
         </div>
       </details>
-      <details id="local-models">
+      <details id="local-models" open>
         <summary>Advanced: use your own models</summary>
         <p class="note">Select a music model already loaded in ACE-Step or an Ollama model already installed on this PC. Freequency won’t download anything here.</p>
         <button type="button" id="scan-models" disabled>Find local models</button>
@@ -95,13 +95,23 @@
         </div>
         <p class="note" role="status" id="model-status"></p>
       </details>
-      <details id="updates" hidden>
+      <details id="updates" open hidden>
         <summary>Updates</summary>
         <div class="launcher-row">
           <label class="choice"><input type="checkbox" id="check-updates" disabled> Check for updates at launch</label>
         </div>
+        <p id="update-message" role="status">No update check has run yet.</p>
+        <div id="update-download" hidden>
+          <progress id="update-progress" aria-label="Update download" max="1" value="0"></progress>
+          <p id="update-transfer" class="note"></p>
+        </div>
+        <div id="update-actions" class="launcher-row" hidden>
+          <button type="button" class="primary" id="update-approve" hidden>Download and install</button>
+          <button type="button" class="primary" id="update-install" hidden>Install and restart</button>
+          <button type="button" id="update-dismiss" hidden>Cancel download</button>
+        </div>
       </details>
-      <details id="maintenance" hidden>
+      <details id="maintenance" open hidden>
         <summary>Uninstall</summary>
         <div class="launcher-row">
           <div><strong>Remove Freequency from this PC</strong><p>Removes the app, its installed models and music tools, caches, and logs. Keeps your generated music, song library, downloaded Setup.exe, and tools you installed separately.</p></div>

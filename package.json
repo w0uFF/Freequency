@@ -1,6 +1,6 @@
 {
   "name": "freequency",
-  "version": "0.2.0-exp.25",
+  "version": "0.2.0-exp.26",
   "description": "Local-first music creation",
   "main": "desktop.cjs",
   "scripts": {
@@ -23,6 +23,13 @@
       "package.json",
       "launcher/**/*",
       "build/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "build/update-verifier",
+        "to": "update-verifier",
+        "filter": ["gh.exe", "trusted-root.jsonl", "LICENSE"]
+      }
     ],
     "win": {
       "target": "nsis",

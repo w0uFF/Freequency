@@ -83,7 +83,7 @@ main { width: min(100%, 880px); max-width: none; padding: 12px clamp(14px, 4.25v
 .launch .choice input { accent-color: var(--rose); }
 .library-note { color: #c7b9cd; display: flex; align-items: center; gap: 8px; margin: 0 0 0; font-size: 13px; }
 .library-dot { background: #bbaaeb; }
-#settings-view { width: min(100%, 720px); margin-inline: auto; display: grid; gap: 12px; }
+#settings-view { width: min(100%, 720px); margin-inline: auto; display: grid; gap: 12px; max-height: calc(100dvh - 78px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-inline-end: 6px; }
 .settings-intro { padding-bottom: 6px; }
 .settings-intro h2 { margin-top: 12px; font-size: clamp(27px, 4vw, 47px); letter-spacing: -.055em; }
 .settings-intro p { color: var(--soft); }
@@ -120,3 +120,8 @@ main { width: min(100%, 880px); max-width: none; padding: 12px clamp(14px, 4.25v
   .launch .choice { margin-top: 5px; }
   .record-art { width: min(45%, 255px); }
 }
+
+#update-progress { display: block; width: 100%; margin-top: 8px; accent-color: var(--accent, #b37be9); }
+#update-download .note { margin: 4px 0 0; }
+#update-message { margin: 3px 0; font-size: .88rem; }
+#update-actions { justify-content: flex-start; }

@@ -127,6 +127,11 @@ function downloadSize(bytes) {
   if (bytes >= 10 ** 9) return `${Number((bytes / 10 ** 9).toFixed(1))} GB`;
   return bytes > 0 && bytes < 10 ** 6 ? '<1 MB' : `${Math.floor(bytes / 10 ** 6)} MB`;
 }
+function downloadSpeed(bytes) {
+  if (bytes >= 10 ** 6) return `${Number((bytes / 10 ** 6).toFixed(1))} MB/s`;
+  if (bytes >= 1000) return `${Math.round(bytes / 1000)} KB/s`;
+  return `${Math.round(bytes)} B/s`;
+}
 window.freequencySetup.onStatus(({ title, detail, failed, metrics }) => {
   inspectionFailed = !plan && failed;
   running = !failed;
@@ -136,18 +141,19 @@ window.freequencySetup.onStatus(({ title, detail, failed, metrics }) => {
   const progress = get('progress');
   const amount = get('downloadAmount');
   progress.hidden = !running;
-  const measured = running && Number.isSafeInteger(metrics?.bytes) && metrics.bytes >= 0 &&
-    Number.isSafeInteger(metrics.estimatedTotal) && metrics.estimatedTotal > 0;
+  const measured = running && Number.isSafeInteger(metrics?.bytes) && metrics.bytes >= 0;
   amount.hidden = !measured;
   if (measured) {
+    const exact = Number.isSafeInteger(metrics.total) && metrics.total > 0 && metrics.bytes <= metrics.total;
+    const estimate = !exact && Number.isSafeInteger(metrics.estimatedTotal) && metrics.estimatedTotal > metrics.bytes;
+    const speed = Number.isFinite(metrics.rate) && metrics.rate >= 0 ? ` at ${downloadSpeed(metrics.rate)}` : '';
     const size = downloadSize(metrics.bytes);
-    const underEstimate = metrics.bytes < metrics.estimatedTotal;
-    amount.textContent = underEstimate
-      ? `${size} / about ${downloadSize(metrics.estimatedTotal)} of model files on disk`
-      : `${size} of model files on disk · download still in progress`;
+    const description = metrics.scope === 'file' ? ' · current file' : metrics.scope === 'disk' || estimate ? ' · model files on disk' : '';
+    const total = exact ? ` / ${downloadSize(metrics.total)}` : estimate ? ` / about ${downloadSize(metrics.estimatedTotal)}` : '';
+    amount.textContent = `${size}${total}${speed}${description}`;
     progress.setAttribute('aria-describedby', 'downloadAmount');
-    if (underEstimate) {
-      progress.max = metrics.estimatedTotal;
+    if (exact || estimate) {
+      progress.max = exact ? metrics.total : metrics.estimatedTotal;
       progress.value = metrics.bytes;
     } else progress.removeAttribute('value');
   } else {

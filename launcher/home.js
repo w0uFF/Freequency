@@ -9,7 +9,7 @@ const updates = get('updates');
 const autoCheck = get('check-updates');
 const status = get('status');
 const saveFeedback = get('save-feedback');
-let startup, saving = false;
+let startup, saving = false, updateState = { phase: 'idle' };
 
 get('close').addEventListener('click', () => api.close());
 get('engine').addEventListener('click', () => api.tools('tools'));
@@ -38,6 +38,7 @@ async function store(mode, launch) {
   } finally {
     saving = false;
     if (startup) controls.forEach(control => { control.disabled = false; });
+    renderUpdate(updateState);
   }
 }
 
@@ -53,6 +54,8 @@ async function load() {
     for (const button of form.querySelectorAll('button[type=submit]')) button.classList.toggle('primary', button.value === startup);
     get('songwriter').textContent = current.songwriterEnabled ? 'Change Songwriter model' : 'Set up Songwriter';
     controls.forEach(control => { control.disabled = false; });
+    renderUpdate(current.update || { phase: 'idle' });
+    if (current.showUpdate) revealUpdate();
   } catch {
     startup = null;
     status.textContent = 'Could not load preferences. Close and reopen the launcher.';
@@ -164,3 +167,57 @@ function showSettings(show) {
 }
 settingsToggle.addEventListener('click', () => showSettings(get('settings-view').hidden));
 get('settings-back').addEventListener('click', () => showSettings(false));
+
+function revealUpdate() {
+  showSettings(true);
+  updates.open = true;
+  updates.scrollIntoView({ block: 'nearest' });
+  api.updateRevealed?.();
+}
+
+function updateSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes >= 1000000) return (bytes / 1000000).toFixed(1) + ' MB';
+  if (bytes >= 1000) return (bytes / 1000).toFixed(0) + ' KB';
+  return bytes + ' B';
+}
+
+function renderUpdate(state) {
+  updateState = state;
+  const { phase, version, bytes, total, rate } = state;
+  const message = {
+    idle: 'No update check has run yet.',
+    checking: 'Checking for updates…',
+    current: 'Freequency is up to date.',
+    unavailable: 'Freequency ' + version + ' is available, but this build cannot verify it for in-app installation.',
+    available: 'Freequency ' + version + ' · ' + updateSize(total) + '. Download and install it here? Freequency restarts when ready.',
+    downloading: 'Downloading release ' + version + '…',
+    verifying: 'Verifying the installer’s digital provenance…',
+    ready: state.busy ? 'Update verified. Finish any music generation or setup, then install and restart.' : 'Update verified and ready.',
+    installing: 'Installing update. Freequency will reopen automatically.',
+    'check-error': 'Could not check for updates. Please try again later.',
+    'download-error': 'The update could not be downloaded or verified. Nothing was installed.',
+    'install-error': 'The Windows update could not start. No update was installed.',
+  }[phase] || '';
+  if (get('update-message').textContent !== message) get('update-message').textContent = message;
+  const transferring = phase === 'downloading' || phase === 'verifying';
+  get('update-download').hidden = !transferring;
+  if (transferring && Number.isFinite(total) && total > 0) {
+    get('update-progress').max = total;
+    get('update-progress').value = Math.max(0, Math.min(total, bytes || 0));
+    get('update-transfer').textContent = updateSize(bytes || 0) + ' / ' + updateSize(total) +
+      (phase === 'downloading' ? ' · ' + updateSize(rate || 0) + '/s' : '');
+  }
+  get('update-approve').hidden = phase !== 'available';
+  get('update-install').hidden = phase !== 'ready';
+  get('update-dismiss').hidden = !transferring && phase !== 'ready';
+  get('update-dismiss').textContent = phase === 'ready' ? 'Discard downloaded update' : 'Cancel download';
+  get('update-actions').hidden = !transferring && !['available', 'ready'].includes(phase);
+  get('check-now').disabled = saving || !startup || transferring || ['checking', 'installing', 'ready'].includes(phase);
+}
+
+get('update-approve').addEventListener('click', () => api.approveUpdate?.(updateState.version));
+get('update-install').addEventListener('click', () => api.installUpdate?.());
+get('update-dismiss').addEventListener('click', () => api.dismissUpdate?.());
+api.onUpdate?.(renderUpdate);
+api.onShowUpdate?.(revealUpdate);

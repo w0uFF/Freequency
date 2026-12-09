@@ -9,7 +9,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createDiagnostics } = require('./src/diagnostics.cjs');
 const { createHost } = require('./src/server.cjs');
-const { checkUpdates } = require('./launcher/updates.cjs');
+const { createLauncherUpdater, updaterVerifier } = require('./launcher/launcher-updater.cjs');
 const { models, installedSongwriterModels, requireLocalSongwriterModel, isSongwriterModelName } = require('./src/components.cjs');
 const { validMusicModel } = require('./src/music-models.cjs');
 const { prepare, reusable, savedEnginePath, inspectSetup } = require('./launcher/setup.cjs');
@@ -25,44 +25,35 @@ const webPreferences = { contextIsolation: true, sandbox: true, nodeIntegration:
 let host, studio, setup, launcherWindow, tray, url, diagnostics, setupAttempt, setupStage = 'setup_probe';
 let preparing = false, choosing = false, quitting = false, studioReady = false;
 let setupPlan = null, selectedRoot = null, selectedDestination = null, setupAbort = null, closeAfterCancel = false, setupMode = null;
-let updateAvailable, updateCheck, startupCheckDone = false;
+let launcherUpdater, revealUpdate = false, startupCheckDone = false;
 let uninstallConfirmation, uninstalling = false;
 const uninstallDelay = 6000;
 const updatesSupported = () => app.isPackaged && process.platform === 'win32' && process.arch === 'x64';
 const updateChecksEnabled = () => host.store.state.launcher?.checkForUpdates !== false;
 
-function openUpdatePage() {
-  if (updateAvailable) shell.openExternal(updateAvailable.page).catch(() => {
-    dialog.showErrorBox('Could not open GitHub', 'Open Freequency’s Releases page in your browser.');
-  });
+async function refreshUpdate(manual = false) {
+  if (!launcherUpdater || uninstalling) return;
+  const previous = launcherUpdater.state().version;
+  const result = await launcherUpdater.find();
+  refreshTrayMenu();
+  if (!manual && result.phase === 'available' && result.version !== previous && !quitting && !setup &&
+      !host.store.state.jobs.some(job => ['queued', 'running'].includes(job.status))) {
+    tray?.displayBalloon({ title: 'Freequency update available', content: 'Open the Freequency Launcher to review and install it.' });
+  }
 }
 
-async function refreshUpdate(manual = false) {
-  if (!updatesSupported()) return;
-  try {
-    updateCheck ??= checkUpdates(app.getVersion()).finally(() => { updateCheck = null; });
-    const result = await updateCheck;
-    const changed = result && updateAvailable?.version !== result.version;
-    updateAvailable = result;
-    refreshTrayMenu();
-    if (manual) {
-      if (!result) {
-        await dialog.showMessageBox({ title: 'Freequency updates', message: 'You’re up to date.' });
-      } else {
-        const { response } = await dialog.showMessageBox({
-          title: 'Freequency updates', message: 'Freequency ' + result.version + ' is available.',
-          detail: 'Open GitHub to download the installer. Your music and ACE-Step setup stay on this PC.',
-          buttons: ['Open GitHub release', 'Later'], defaultId: 0, cancelId: 1,
-        });
-        if (response === 0) openUpdatePage();
-      }
-    } else if (changed && !quitting && !setup && !host.store.state.jobs.some(job => ['queued', 'running'].includes(job.status))) {
-      tray?.displayBalloon({ title: 'Freequency update available', content: 'Open the Freequency tray menu to see what’s new.' });
-    }
-  } catch (error) {
-    diagnostics?.add('update_check', error);
-    if (manual) dialog.showErrorBox('Freequency updates', 'Could not check GitHub right now. You can try again later.');
-  }
+function showUpdateSettings(check = false) {
+  if (!launcherUpdater || uninstalling) return;
+  revealUpdate = true;
+  showLauncher();
+  launcherWindow?.webContents.send('launcher-home:show-update');
+  if (check) void refreshUpdate(true);
+}
+
+function checkAtStartup() {
+  if (!launcherUpdater || !updateChecksEnabled() || startupCheckDone) return;
+  startupCheckDone = true;
+  void refreshUpdate();
 }
 
 function refreshTrayMenu() {
@@ -74,8 +65,11 @@ function refreshTrayMenu() {
     { label: 'Set up or repair music tools', click: showSetup },
   ];
   if (updatesSupported()) {
-    if (updateAvailable) entries.push({ label: 'Get update ' + updateAvailable.version, click: openUpdatePage });
-    entries.push({ label: 'Check for updates', click: () => void refreshUpdate(true) });
+    const update = launcherUpdater?.state();
+    if (update?.version && ['available', 'ready'].includes(update.phase)) {
+      entries.push({ label: 'Review update ' + update.version, click: () => showUpdateSettings() });
+    }
+    entries.push({ label: 'Check for updates', click: () => showUpdateSettings(true) });
     entries.push({ label: 'Check for updates at launch', type: 'checkbox', checked: updateChecksEnabled(),
       click: item => {
         setUpdatePreference(item.checked);
@@ -163,7 +157,11 @@ function registerLauncher() {
     event.senderFrame?.url === launcherUrl;
   ipcMain.handle('launcher-home:read', event => {
     if (!valid(event)) return null;
+    const showUpdate = revealUpdate;
+    revealUpdate = false;
     return {
+      update: launcherUpdater?.state() || { phase: 'idle' },
+      showUpdate,
       startup: preferredInterface(),
       remember: host.store.state.settings.rememberInterface === true,
       songwriterEnabled: host.store.state.settings.songwriterEnabled === true,
@@ -172,7 +170,7 @@ function registerLauncher() {
     };
   });
   ipcMain.handle('launcher-home:save', (event, startup, remember, autoUpdateCheck, launch = false) => {
-    if (!valid(event) || setup || uninstalling || !['desktop', 'web'].includes(startup) || typeof remember !== 'boolean' || typeof launch !== 'boolean' ||
+    if (!valid(event) || setup || uninstalling || launcherUpdater?.state().phase === 'installing' || !['desktop', 'web'].includes(startup) || typeof remember !== 'boolean' || typeof launch !== 'boolean' ||
       (updatesSupported() ? typeof autoUpdateCheck !== 'boolean' : autoUpdateCheck !== null)) return false;
     const wasChecking = updateChecksEnabled();
     const previousSettings = host.store.state.settings;
@@ -221,14 +219,14 @@ function registerLauncher() {
     if (valid(event) && !uninstalling && ['tools', 'songwriter'].includes(target)) showSetup(target);
   });
   ipcMain.handle('launcher-home:uninstall-begin', event => {
-    if (!valid(event) || uninstalling || !installedUninstaller()) return null;
+    if (!valid(event) || uninstalling || launcherUpdater?.isWorking() || !installedUninstaller()) return null;
     uninstallConfirmation = performance.now() + uninstallDelay;
     return uninstallDelay;
   });
   ipcMain.on('launcher-home:uninstall-cancel', event => { if (valid(event)) uninstallConfirmation = null; });
   ipcMain.handle('launcher-home:uninstall-confirm', async event => {
     const now = performance.now();
-    if (!valid(event) || uninstalling || uninstallConfirmation == null || now < uninstallConfirmation ||
+    if (!valid(event) || uninstalling || launcherUpdater?.isWorking() || uninstallConfirmation == null || now < uninstallConfirmation ||
       now > uninstallConfirmation + 120_000) return { error: 'Start a new confirmation and wait six seconds.' };
     uninstallConfirmation = null;
     const uninstaller = installedUninstaller();
@@ -265,6 +263,18 @@ function registerLauncher() {
     }
   });
   ipcMain.on('launcher-home:check-updates', event => { if (valid(event)) void refreshUpdate(true); });
+  ipcMain.on('launcher-home:approve-update', (event, version) => {
+    if (valid(event) && !uninstalling) void launcherUpdater?.approve(version);
+  });
+  ipcMain.on('launcher-home:install-update', event => {
+    if (valid(event) && !uninstalling) void launcherUpdater?.install();
+  });
+  ipcMain.on('launcher-home:dismiss-update', event => {
+    if (valid(event)) void launcherUpdater?.dismiss();
+  });
+  ipcMain.on('launcher-home:update-revealed', event => {
+    if (valid(event)) revealUpdate = false;
+  });
   ipcMain.on('launcher-home:close', event => { if (valid(event)) launcherWindow.close(); });
 }
 
@@ -292,6 +302,7 @@ function preferredInterface() {
 }
 
 function showStudio(mode = preferredInterface()) {
+  if (launcherUpdater?.state().phase === 'installing') return;
   studioReady = true;
   if (setup) setup.close();
   if (mode === 'web') {
@@ -302,10 +313,7 @@ function showStudio(mode = preferredInterface()) {
     });
   } else openStudio();
   launcherWindow?.hide();
-  if (updatesSupported() && updateChecksEnabled() && !startupCheckDone) {
-    startupCheckDone = true;
-    void refreshUpdate();
-  }
+  checkAtStartup();
 }
 
 function reopen(mode) {
@@ -318,6 +326,7 @@ function reopen(mode) {
 }
 
 function showSetup(mode = null) {
+  if (launcherUpdater?.state().phase === 'installing') return;
   if (setup) { setup.show(); setup.focus(); return; }
   setupPlan = null;
   selectedRoot = null;
@@ -527,6 +536,16 @@ else {
       if (!studio?.isVisible() && !setup?.isVisible() && !launcherWindow?.isVisible()) notifyStillRunning();
     } });
     url = await host.start();
+    if (updatesSupported()) launcherUpdater = createLauncherUpdater({
+      currentVersion: app.getVersion(), tempRoot: path.join(app.getPath('temp'), 'Freequency-Updates'),
+      installedApp: process.execPath, verify: updaterVerifier(process.resourcesPath),
+      announce: state => {
+        if (launcherWindow && !launcherWindow.isDestroyed()) launcherWindow.webContents.send('launcher-home:update-state', state);
+      },
+      tryBegin: () => !quitting && !uninstalling && !preparing && !choosing && !setup && host.beginMaintenance(),
+      releaseEngine: () => host.releaseManagedEngine(), end: () => host.endMaintenance(),
+      quit: () => app.quit(),
+    });
     const icon = nativeImage.createFromPath(iconPath);
     tray = new Tray(icon.resize({ width: 20, height: 20 }));
     tray.setToolTip('Freequency');
@@ -539,7 +558,7 @@ else {
       !await reusable(host.store.state.settings.enginePath))) showSetup();
     else if (host.store.state.settings.rememberInterface === true || process.argv?.includes('--freequency-open-after-setup') ||
       !app.isPackaged || process.platform !== 'win32') showStudio();
-    else showLauncher();
+    else { showLauncher(); checkAtStartup(); }
   }).catch(error => { diagnostics?.add('app_start', error); dialog.showErrorBox('Freequency could not start', error.message); app.quit(); });
   app.on('before-quit', event => {
     if (preparing || choosing) { event.preventDefault(); if (preparing) cancelSetup(true); return; }

@@ -14,7 +14,7 @@ const { findRuntime } = require('../src/ace-runtime.cjs');
 const { hardware } = require('../src/components.cjs');
 const { availableBackends, chooseHardware } = require('./hardware-plan.cjs');
 const { claimManagedEngine } = require('./uninstall-cleanup.cjs');
-const { observeModelDownload, modelEstimateBytes } = require('./model-progress.cjs');
+const { observeModelDownload, modelEstimateBytes, observeArchiveDownload } = require('./model-progress.cjs');
 const recommendedFreeBytes = 50 * 10 ** 9;
 const modelGB = { 'qwen3:1.7b': 1.4, 'qwen3:4b': 2.5, 'qwen3:8b': 5.2, 'qwen3:14b': 9.3 };
 
@@ -78,10 +78,12 @@ function command(exe, args, { cwd, env, timeout = 120_000, signal } = {}) {
   });
 }
 
-async function archive(url, dest, hash, run) {
+async function archive(url, dest, hash, run, report, signal) {
   const zip = path.join(dest, 'download.zip');
-  await run('curl.exe', ['--proto', '=https', '--proto-redir', '=https', '--fail', '--location', '--retry', '2',
-    '--max-time', '600', '--silent', '--show-error', '--output', zip, url], { timeout: 620_000 });
+  const headers = path.join(dest, 'headers.txt');
+  await observeArchiveDownload(zip, headers, report, () => run('curl.exe', ['--proto', '=https', '--proto-redir', '=https',
+    '--fail', '--location', '--retry', '2', '--max-time', '600', '--silent', '--show-error', '--dump-header', headers,
+    '--output', zip, url], { timeout: 620_000 }), { signal });
   if (hash && createHash('sha256').update(await fs.readFile(zip)).digest('hex') !== hash) {
     throw new Error('The downloaded file did not match its published checksum. Nothing from it was installed.');
   }
@@ -122,7 +124,8 @@ async function managedSetup(root, progress, execute = command, signal, backend =
         systemUv = paths.find(p => path.isAbsolute(p) && /\\uv\.exe$/i.test(p));
         if (systemUv) await run(systemUv, ['--version']);
       } catch { systemUv = undefined; }
-      const unpacked = systemUv ? '' : await archive(uvUrl, temp, uvHash, run);
+      const unpacked = systemUv ? '' : await archive(uvUrl, temp, uvHash, run, metrics =>
+        progress('Preparing the runtime', 'Downloading the uv runtime manager.', false, metrics), signal);
       const staged = path.join(temp, 'uv.exe');
       await fs.copyFile(systemUv || path.join(unpacked, 'uv.exe'), staged);
       await run(staged, ['--version']);
@@ -134,7 +137,8 @@ async function managedSetup(root, progress, execute = command, signal, backend =
     progress('Downloading ACE-Step', 'Getting the pinned music engine from GitHub.');
     const temp = await fs.mkdtemp(path.join(root, '.ace-'));
     try {
-      const unpacked = await archive(`https://github.com/ACE-Music/ACE-Step-1.5/archive/${revision}.zip`, temp, undefined, run);
+      const unpacked = await archive(`https://github.com/ACE-Music/ACE-Step-1.5/archive/${revision}.zip`, temp, undefined, run, metrics =>
+        progress('Downloading ACE-Step', 'Getting the pinned music engine from GitHub.', false, metrics), signal);
       const source = path.join(unpacked, 'ACE-Step-1.5-' + revision);
       if (!await exists(path.join(source, 'pyproject.toml')) || !await exists(path.join(source, 'uv.lock'))) {
         throw new Error('The ACE-Step archive is missing its project or dependency lockfile.');
@@ -235,12 +239,15 @@ async function prepareSongwriter(model, progress, signal) {
       name => typeof name === 'string' && name.toLowerCase() === model.toLowerCase()))) {
     throw Error('This Songwriter model is not available locally. Install it in Ollama or choose a recommended model.');
   }
-  progress('Downloading the Songwriter model', 'Preparing local lyrics and style suggestions.');
+  const title = 'Downloading the Songwriter model';
+  const detail = 'Preparing local lyrics and style suggestions.';
+  progress(title, detail);
   const response = await fetch('http://127.0.0.1:11434/api/pull', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, stream: false }), signal: withTimeout(signal, 60 * 60_000), redirect: 'error'
+    body: JSON.stringify({ model, stream: true }), signal: withTimeout(signal, 60 * 60_000), redirect: 'error'
   });
-  if (!response.ok || (await response.json()).status !== 'success') throw new Error('The Songwriter model download did not finish.');
+  const { streamSongwriterPull } = require('./songwriter-progress.cjs');
+  await streamSongwriterPull(response, metrics => progress(title, detail, false, metrics), { signal });
 }
 
 async function prepare({ store, managedRoot, candidates, progress, platform = process.platform, arch = process.arch, signal, backend = 'cuda', userData, songwriterOptions,

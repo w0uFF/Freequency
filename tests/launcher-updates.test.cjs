@@ -35,6 +35,8 @@ test('query uses the official GitHub feed and does not follow redirects', async 
     assert.equal(opts.redirect, 'error');
     return { ok: true, json: async () => [release('0.2.0-exp.20')] };
   });
-  assert.equal(result.page, 'https://github.com/w0uFF/Freequency/releases/tag/dev-v0.2.0-exp.20-abcdef123456');
+  assert.equal(result.version, '0.2.0-exp.20');
+  assert.equal(result.supported, false);
+  assert.equal(result.release, null);
   await assert.rejects(checkUpdates('0.2.0-exp.20', async () => ({ ok: false, status: 403 })), /HTTP 403/);
 });

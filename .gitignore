@@ -7,3 +7,5 @@ state.json*
 *.wav
 
 .build-tmp/
+
+/build/update-verifier/

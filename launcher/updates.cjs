@@ -1,5 +1,7 @@
 'use strict';
 
+const { updateCandidate } = require('./update-stage.cjs');
+
 const repo = 'w0uFF/Freequency';
 const releasePage = 'https://github.com/' + repo + '/releases';
 const feed = 'https://api.github.com/repos/' + repo + '/releases?per_page=50';
@@ -35,11 +37,15 @@ function selectUpdate(releases, current) {
     if (!Array.isArray(release.assets) ||
       !release.assets.some(asset => asset?.name === name && asset.state === 'uploaded' &&
         asset.browser_download_url === download && Number.isSafeInteger(asset.size) && asset.size > 0)) continue;
-    candidates.push({ version, parsed, date: Date.parse(release.published_at) || 0, page: releasePage + '/tag/' + tag });
+    const candidate = updateCandidate(release, current);
+    candidates.push({ version, parsed, date: Date.parse(release.published_at) || 0, candidate,
+      release: candidate ? release : null });
   }
   candidates.sort((a, b) => compare(b.parsed, a.parsed) || b.date - a.date);
   const latest = candidates[0];
-  return latest ? { version: latest.version, page: latest.page } : null;
+  if (!latest) return null;
+  return { version: latest.version, supported: Boolean(latest.candidate), total: latest.candidate?.installer.size ?? null,
+    release: latest.release };
 }
 
 async function checkUpdates(current, fetcher = fetch) {

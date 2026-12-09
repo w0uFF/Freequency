@@ -29,21 +29,32 @@ test('observer reports only changes, leaves the official download in charge and 
   t.after(() => clearInterval(keepAlive));
   let stop, accept;
   const stage = new Promise((_, reject) => { stop = reject; });
-  let expected = 0;
+  let expected = 0, tick = 0;
   let observed = new Promise(resolve => { accept = resolve; });
   const result = observeModelDownload(root, report => {
     reports.push(report);
     if (report.bytes === expected) accept();
-  }, () => stage, { interval: 5 });
+  }, () => stage, { interval: 5, now: () => (tick += 1000) });
   await observed;
   expected = 500;
   observed = new Promise(resolve => { accept = resolve; });
   await fs.writeFile(partial, Buffer.alloc(expected));
   await observed;
-  assert.deepEqual(reports, [0, 500].map(bytes => ({ bytes, estimatedTotal: modelEstimateBytes })));
+  const last = reports.at(-1);
+  assert.deepEqual(last, { bytes: 500, estimatedTotal: modelEstimateBytes, scope: "disk", rate: 500 });
+  const count = reports.length;
   stop(Error('offline'));
   await assert.rejects(result, /offline/);
   await fs.writeFile(partial, Buffer.alloc(600));
   await new Promise(resolve => setTimeout(resolve, 30));
-  assert.equal(reports.length, 2);
+  assert.equal(reports.length, count);
+});
+
+
+test('archive transfer size never uses an intermediate redirect or error response', () => {
+  const { finalDownloadTotal } = require('../launcher/model-progress.cjs');
+  const redirect = 'HTTP/1.1 302 Found\r\nContent-Length: 12\r\n\r\n';
+  assert.equal(finalDownloadTotal(redirect), undefined);
+  assert.equal(finalDownloadTotal(redirect + 'HTTP/2 200\r\ncontent-length: 1500000\r\n\r\n'), 1500000);
+  assert.equal(finalDownloadTotal(redirect + 'HTTP/2 503\r\ncontent-length: 299\r\n\r\n'), undefined);
 });

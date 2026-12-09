@@ -63,8 +63,12 @@ async function launcher({ configured = false, preference = 'both', failBrowser =
     'node:perf_hooks': { performance: { now: () => now } },
     'node:fs': { existsSync: () => configured, writeFileSync() {} },
     './src/diagnostics.cjs': { createDiagnostics: () => ({ add() {}, newAttempt: () => 'abcdef123456' }) },
-    './launcher/updates.cjs': {
-      checkUpdates: async version => { updateCalls.push(version); return { version: '0.2.0-exp.21', page: 'https://github.com/w0uFF/Freequency/releases/tag/v0.2.0-exp.21' }; },
+    './launcher/launcher-updater.cjs': {
+      updaterVerifier: () => async () => true,
+      createLauncherUpdater: options => require('../launcher/launcher-updater.cjs').createLauncherUpdater({
+        ...options,
+        check: async version => { updateCalls.push(version); return { version: '0.2.0-exp.21', supported: true, total: 128, release: {} }; },
+      }),
     },
     './src/server.cjs': { createHost: () => ({ store, beginMaintenance: () => false, start: async () => { ++hostStarts; return localUrl; } }) },
     './launcher/setup.cjs': {
@@ -155,7 +159,7 @@ test('update check runs after setup and never interrupts a running generation', 
   const active = await launcher({ configured: true, rememberInterface: true, autoCheck: true, jobs: [{ status: 'running' }] });
   assert.equal(active.updateCalls.length, 1);
   assert.equal(active.balloons.length, 0);
-  assert.ok(active.menu.find(x => x.label === 'Get update 0.2.0-exp.21'));
+  assert.ok(active.menu.find(x => x.label === 'Review update 0.2.0-exp.21'));
   assert.equal(active.browser.length, 0);
 });
 
@@ -165,7 +169,10 @@ test('launcher honors opt-out and manual checks never execute a download', async
   run.menu.find(x => x.label === 'Check for updates').click();
   await idle();
   assert.deepEqual(run.updateCalls, ['0.2.0-exp.20']);
-  assert.deepEqual(run.browser, ['https://github.com/w0uFF/Freequency/releases/tag/v0.2.0-exp.21']);
+  assert.deepEqual(run.browser, []);
+  const home = run.windows.find(window => window.file?.endsWith('home.html'));
+  assert.ok(home);
+  assert.equal((await run.settings('read', home)).update.phase, 'available');
 });
 
 test('installed users can launch from the standalone launcher and bypass it only when remembered', async () => {

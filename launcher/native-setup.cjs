@@ -46,8 +46,12 @@ async function provisionNative({ intent, userData, env = process.env, execPath =
   let reportQueue = Promise.resolve();
   const progress = (title, detail, _failed, metrics) => {
     if (metrics?.bytes >= 0) {
-      const current = metrics.bytes >= 10 ** 9 ? `${(metrics.bytes / 10 ** 9).toFixed(1)} GB` : `${Math.floor(metrics.bytes / 10 ** 6)} MB`;
-      detail += ` ${current} of model files on disk.`;
+      const size = bytes => bytes >= 10 ** 9 ? `${(bytes / 10 ** 9).toFixed(1)} GB` : `${Math.round(bytes / 10 ** 6)} MB`;
+      const total = metrics.total > 0 ? ` / ${size(metrics.total)}`
+        : metrics.estimatedTotal > metrics.bytes ? ` / about ${size(metrics.estimatedTotal)}` : '';
+      const speed = Number.isFinite(metrics.rate) ? ` at ${metrics.rate >= 10 ** 6 ? Number((metrics.rate / 10 ** 6).toFixed(1)) + ' MB' : metrics.rate >= 1000 ? Math.round(metrics.rate / 1000) + ' KB' : metrics.rate + ' B'}/s` : '';
+      const description = metrics.scope === 'file' ? ' (current file)' : metrics.scope === 'disk' || metrics.estimatedTotal ? ' (model files on disk)' : '';
+      detail += ` ${size(metrics.bytes)}${total}${speed}${description}.`;
     }
     reportQueue = reportQueue.then(() => report('RUNNING', title, detail)).catch(() => {});
   };
